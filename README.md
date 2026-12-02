@@ -179,9 +179,12 @@ Start here! We have expanded our documentation to cover every aspect of the syst
 
 | Document                                     | Description                                                                                                                      | Target Audience          |
 | :------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- | :----------------------- |
+| **[QUICKSTART.md](docs/QUICKSTART.md)**           | **Start here.** About five minutes per tier: Rust hub, Go crypto daemon, C++ HFT daemon, Python, and the Tauri UI. | New Contributors |
+| **[diagrams.md](docs/diagrams.md)**               | **The Visual Map.** Mermaid diagrams: polyglot system architecture, order flow (Order → Arena → CLOB → Fill), training pipeline, streaming. | Everyone |
+| **[GLOSSARY.md](docs/GLOSSARY.md)**               | **The Vocabulary.** CLOB, slippage, Sharpe, TWAP/VWAP/POV, seqlock, shared memory, loopback, DOD and more. | Everyone |
 | **[TUTORIAL.md](docs/TUTORIAL.md)**               | **The Developer Encyclopedia.** Exhaustive deep dives into every module, code snippets, and implementation details.              | Developers, Contributors |
 | **[Interactive Notebooks](notebooks/)**      | **Hands-on Learning.** A series of 10 Jupyter notebooks covering architecture, RL training, and backtesting.                     | Everyone                 |
-| **[AGENTS.md](AGENTS.md)**                   | **The Strategy Handbook.** Classification of Agents (RL vs Heuristic), Policy Architectures (Mamba/CNN), and Observation Spaces. | Quants, Researchers      |
+| **[AGENTS.md](.agent/AGENTS.md)**            | **The Strategy Handbook.** Classification of Agents (RL vs Heuristic), Policy Architectures (Mamba/CNN), and Observation Spaces. | Quants, Researchers      |
 | **[ARCHITECTURE.md](docs/ARCHITECTURE.md)**       | **The System Blueprint.** High-level design, data flow diagrams, system boundaries, and deployment topology.                     | Architects, DevOps       |
 | **[DEVELOPMENT.md](docs/DEVELOPMENT.md)**         | **The Setup Guide.** IDE configuration, environment variables, local development, profiling, and debugging.                      | New Contributors         |
 | **[TESTING.md](docs/TESTING.md)**                 | **The Quality Guide.** Testing philosophy, coverage requirements, mocking strategies, and CI/CD integration.                     | All Engineers            |
@@ -260,35 +263,35 @@ NGLAB isn't just a trading bot; it's an end-to-end research and execution arena 
 
 ## Quickstart
 
-Get up and running in 5 minutes:
+For per-tier instructions (Rust, Go, C++, Python, TypeScript), see
+**[docs/QUICKSTART.md](docs/QUICKSTART.md)**. The short version:
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/acfharbinger/nglab.git
+# 1. Clone, including the python/ submodule
+git clone --recurse-submodules https://github.com/acfharbinger/nglab.git
 cd nglab
 
-# 2. Run automated setup
+# 2. Check toolchains (read-only), then bootstrap every tier
+just dev::doctor
 just setup
 
-# 3. Build the Rust extension
-just build-python
+# 3. Build the Rust extension into the root .venv
+uv sync
 
-# 4. Start training
-python python/src/pipeline/train_ppo.py
-
-# 5. Launch the GUI (optional)
+# 4. Launch the desktop app
 npm run tauri dev
 ```
 
 ### Verify Installation
 
 ```bash
-# Check all components
-just check-health
-
-# Run tests
-just test
+cargo test -p nglab --lib                       # Rust hub
+(cd go && go test -race ./...)                  # Go crypto daemon
+cmake -S cpp -B cpp/build && cmake --build cpp/build -j && ctest --test-dir cpp/build   # C++ HFT daemon
+npm test --prefix typescript -- --run           # UI
 ```
+
+If something fails, see [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ---
 
@@ -515,15 +518,25 @@ python python/src/pipeline/hpo/run_dehb.py
 Use the task runner for common operations:
 
 ```bash
-just              # List all available commands
-just setup        # Full environment setup
-just build        # Build all components
-just test         # Run all tests
-just lint         # Run linters
-just fmt          # Format code
-just dev          # Start development environment
-just clean        # Clean build artifacts
+just --list --list-submodules   # List every recipe across the tools/ sub-modules
+just dev::doctor                # Check every tier's toolchain (read-only)
+just setup                      # Full environment setup
+just clean                      # Clean build artifacts
+just build::rust                # Build the Rust workspace
+just build-all                  # Build every tier         (*)
+just test-all                   # Run every tier's tests   (*)
+just lint                       # Run linters              (*)
+just fmt                        # Format code              (*)
+just serve                      # Start the Tauri app      (*)
 ```
+
+> (*) These delegate to `tools/` modules that currently run from their own directory, so the
+> steps that `cd` into a tier fail with `cd: <dir>: No such file or directory`
+> ([TROUBLESHOOTING §17.7](docs/TROUBLESHOOTING.md#177-just-module-recipe-fails-with-cd-dir-no-such-file-or-directory)).
+> Until those modules are fixed, use the plain commands in
+> [docs/QUICKSTART.md](docs/QUICKSTART.md), for example `npm run tauri dev` instead of
+> `just serve`. Bare `just` only lists the `helper` module, and `just dev` runs `dev::setup`
+> (the `dev` module's first recipe), not the app.
 
 ---
 

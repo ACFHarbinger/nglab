@@ -24,13 +24,15 @@
 
 ## Quick Start
 
+For a per-tier walkthrough, see **[QUICKSTART.md](QUICKSTART.md)**. The short version:
+
 ```bash
-# Clone and setup in 2 minutes
-git clone https://github.com/acfharbinger/nglab.git
+git clone --recurse-submodules https://github.com/acfharbinger/nglab.git
 cd nglab
-just setup          # Installs Rust, Python, TypeScript dependencies
-just build-python   # Builds Rust extension for Python
-just test           # Verifies everything works
+just dev::doctor    # Read-only check of every tier's toolchain
+just setup          # Installs Rust, Python, TypeScript, Go and C++ prerequisites + hooks
+uv sync             # Root .venv; builds the nglab PyO3 extension
+cargo test -p nglab --lib
 ```
 
 ---
@@ -43,9 +45,14 @@ just test           # Verifies everything works
 | ----------- | ------- | ----------------------------------------------------------------- |
 | **Rust**    | 1.75+   | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
 | **Python**  | 3.11+   | `uv python install 3.11` or system package manager                |
-| **Node.js** | 20+     | `nvm install 20` or [nodejs.org](https://nodejs.org)              |
+| **Node.js** | 20.19+ / 22.12+ | `nvm install 22` or [nodejs.org](https://nodejs.org)      |
 | **uv**      | Latest  | `curl -LsSf https://astral.sh/uv/install.sh \| sh`                |
-| **Just**    | Latest  | `cargo install just`                                              |
+| **Just**    | 1.33+   | `cargo install just`                                              |
+| **Go**      | 1.26+   | [go.dev/dl](https://go.dev/dl)                                    |
+| **CMake + C++20 compiler** | CMake 3.20+ | `sudo apt install cmake build-essential`         |
+| **protoc** (optional) | any | `sudo apt install protobuf-compiler`, or the `uvx --from grpcio-tools python -m grpc_tools.protoc` fallback |
+
+Run `just dev::doctor` to check all of these at once. It only reads; it installs nothing.
 
 ### Automated Setup
 
@@ -57,11 +64,15 @@ just setup
 
 This command:
 
-1. Updates Rust toolchain and installs `rustfmt`, `clippy`
-2. Creates Python virtualenv and installs dependencies via `uv sync`
-3. Installs Node.js dependencies via `npm ci`
-4. Sets up pre-commit hooks
-5. Installs development tools (`cargo-cache`, `cargo-audit`)
+1. Runs `just dev::doctor true` and stops if a required toolchain is missing.
+2. Updates the Rust toolchain and installs `rustfmt` and `clippy`.
+3. Initializes the `python/` submodule if needed, then runs `uv sync` inside it.
+4. Installs Node.js dependencies with `npm ci` **at the repo root** (npm workspaces, one
+   lockfile).
+5. Downloads Go modules (`go mod download`) and configures the C++ tree (`cmake -S cpp -B
+   cpp/build`).
+6. Sets up pre-commit hooks, installing `pre-commit` with `uv tool install` if it is missing.
+7. Installs development tools (`cargo-cache`, `cargo-audit`).
 
 ### Manual Setup
 
@@ -75,32 +86,31 @@ rustup component add rustfmt clippy
 cargo build
 ```
 
-**Python:**
+**Python** (from the repo root, whose `pyproject.toml` holds the `[tool.maturin]` config):
 
 ```bash
-cd python
-uv sync                    # Creates .venv and installs deps
-source ../.venv/bin/activate
-maturin develop --release  # Builds Rust extension
+uv sync                                 # Creates .venv, installs deps, builds nglab._nglab
+uv run maturin develop --uv --release   # Rebuild the extension after Rust changes
 ```
 
-**TypeScript:**
+**TypeScript** (from the repo root):
 
 ```bash
-cd typescript
-npm ci                     # Clean install
-npm run build              # Build frontend
+npm ci                                  # npm workspaces: one lockfile at the root
+npm run build --prefix typescript       # tsc + vite build
 ```
 
-**Tauri Dependencies (Linux):**
+**Go and C++:**
 
 ```bash
-# Ubuntu/Debian
-sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libappindicator3-dev
-
-# Fedora
-sudo dnf install webkit2gtk4.1-devel gtk3-devel libappindicator-gtk3-devel
+(cd go && go mod download && go test -race ./...)
+cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release && cmake --build cpp/build -j
 ```
+
+**Tauri Dependencies (Linux):** see
+[TROUBLESHOOTING §17.2](TROUBLESHOOTING.md#172-tauri-on-linux-webkit2gtk-41--javascriptcoregtk-not-found)
+for the full Debian/Ubuntu, Fedora and Arch package lists (WebKitGTK **4.1**, libsoup 3,
+appindicator, librsvg, xdo).
 
 ---
 
@@ -108,30 +118,29 @@ sudo dnf install webkit2gtk4.1-devel gtk3-devel libappindicator-gtk3-devel
 
 ### VS Code (Recommended)
 
-**Required Extensions:**
+The repository ships a recommended workspace configuration. These are the only two files under
+`.vscode/` that are tracked; everything else there stays personal and git-ignored:
 
-- `rust-analyzer` - Rust language support
-- `Python` - Microsoft Python extension
-- `ESLint` + `Prettier` - TypeScript linting/formatting
-- `Tauri` - Tauri development tools
-- `Even Better TOML` - Cargo.toml editing
+- [`.vscode/extensions.json`](../.vscode/extensions.json): VS Code offers to install these on first
+  open. They cover rust-analyzer + CodeLLDB, Even Better TOML, Python + Ruff, Prettier + ESLint +
+  Tailwind, Tauri, Go, CMake Tools + C/C++, Protobuf, Mermaid preview (for
+  [diagrams.md](diagrams.md)) and `just` syntax.
+- [`.vscode/settings.json`](../.vscode/settings.json): format-on-save for every tier, using
+  rust-analyzer for Rust, Ruff for Python (fix-all and import sorting on save), Prettier for
+  TS/JS/JSON/CSS, and gopls for Go. It also sets:
+  - **Clippy on save**: `rust-analyzer.check.command = "clippy"`. The older
+    `checkOnSave.command` spelling is deprecated.
+  - **`rust-analyzer.cargo.targetDir = true`**: rust-analyzer builds into its own subdirectory of
+    `target/`, so editor checks don't hold the Cargo build lock while you run `cargo` in a
+    terminal.
+  - **Default Cargo features only**: the settings don't enable `"all"`. That would also turn on
+    `extension-module`, `tui` and `logging` (the heavy `rerun` dependency). To analyze the PyO3
+    bindings, add `"rust-analyzer.cargo.features": ["python"]` to your user settings.
+  - **ESLint** runs from `typescript/`, where the flat config lives.
+  - **CMake Tools** points at `cpp/`, using the same `cpp/build` directory as `just hft::build`.
+  - **Python interpreter**: `.venv/bin/python`, which is the root `uv sync` environment.
 
-**Workspace Settings (`.vscode/settings.json`):**
-
-```json
-{
-  "rust-analyzer.cargo.features": "all",
-  "rust-analyzer.checkOnSave.command": "clippy",
-  "python.defaultInterpreterPath": "${workspaceFolder}/.venv/bin/python",
-  "python.analysis.typeCheckingMode": "strict",
-  "editor.formatOnSave": true,
-  "[rust]": { "editor.defaultFormatter": "rust-lang.rust-analyzer" },
-  "[python]": { "editor.defaultFormatter": "charliermarsh.ruff" },
-  "[typescript]": { "editor.defaultFormatter": "esbenp.prettier-vscode" }
-}
-```
-
-**Launch Configurations (`.vscode/launch.json`):**
+**Launch Configurations (`.vscode/launch.json`, personal, not tracked; example):**
 
 ```json
 {
@@ -141,7 +150,7 @@ sudo dnf install webkit2gtk4.1-devel gtk3-devel libappindicator-gtk3-devel
       "name": "Python: Train PPO",
       "type": "debugpy",
       "request": "launch",
-      "program": "${workspaceFolder}/python/src/pipeline/train_ppo.py",
+      "program": "${workspaceFolder}/python/src/main.py",
       "console": "integratedTerminal",
       "env": { "PYTHONPATH": "${workspaceFolder}/python/src" }
     },
@@ -232,9 +241,11 @@ cp .env.example .env
 **Tauri Desktop App (Hot Reload):**
 
 ```bash
-just dev
-# or: cd typescript && npm run tauri dev
+npm run tauri dev        # from the repo root; `just serve` currently fails (TROUBLESHOOTING §17.7)
 ```
+
+`just dev` does **not** start the app: `dev` is a module name, so it runs that module's first
+recipe, `dev::setup`.
 
 **Python API Server:**
 
@@ -246,8 +257,7 @@ uvicorn src.api.app:app --reload --port 8000
 **Jupyter Notebooks:**
 
 ```bash
-just notebook
-# or: cd python && jupyter notebook
+cd python && jupyter notebook
 ```
 
 ### Watch Mode
@@ -255,27 +265,38 @@ just notebook
 **Rust (auto-rebuild on change):**
 
 ```bash
-just watch
-# or: cargo watch -x check -x test
+cargo watch -x 'check -p nglab' -x 'test -p nglab --lib'   # needs cargo-watch (just dev::install-tools)
 ```
 
 **TypeScript (Vite hot reload):**
 
 ```bash
-cd typescript && npm run dev
+npm run dev --prefix typescript   # http://localhost:1420
 ```
 
 ### Code Quality Loop
 
-```bash
-# Format → Lint → Test (recommended before commits)
-just pre-push
+The `just` shorthands (`just pre-push`, which chains `fmt`, `lint` and `test-all`, plus
+`just fix`) delegate to `tools/` modules whose `cd <tier>` steps currently fail
+([TROUBLESHOOTING §17.7](TROUBLESHOOTING.md#177-just-module-recipe-fails-with-cd-dir-no-such-file-or-directory)).
+Until those modules are fixed, run the per-tier commands from the repo root:
 
-# Or individually:
-just fmt      # Format all code
-just lint     # Check linting
-just test     # Run all tests
-just fix      # Auto-fix linting issues
+```bash
+# Format
+cargo fmt --all
+(cd go && gofmt -w .)
+npx prettier --write "typescript/src/**/*.{ts,tsx}"   # npx fetches Prettier; it is not a dependency
+
+# Lint
+cargo clippy -p nglab -- -D warnings
+(cd go && go vet ./...)
+npm run lint --prefix typescript
+
+# Test
+cargo test -p nglab --lib
+(cd go && go test -race ./...)
+ctest --test-dir cpp/build --output-on-failure
+npm test --prefix typescript -- --run
 ```
 
 ---
@@ -284,18 +305,28 @@ just fix      # Auto-fix linting issues
 
 ### Build Everything
 
-```bash
-just build  # Builds Rust, Python extension, TypeScript
-```
+`just build-all` (alias of `just build::all`) builds Rust, the Python extension, TypeScript,
+Go and C++ in turn. Only its `build::rust` step currently works (see the note above); for the
+others, use the commands in the table below.
 
 ### Individual Components
 
-| Component            | Command                 | Output                       |
-| -------------------- | ----------------------- | ---------------------------- |
-| **Rust Library**     | `just build-rust`       | `target/release/libnglab.so` |
-| **Python Extension** | `just build-python`     | `python/nglab/*.so`          |
-| **TypeScript/Web**   | `just build-typescript` | `typescript/dist/`           |
-| **Tauri Desktop**    | `just build-tauri`      | Platform-specific binary     |
+Run these from the repo root. The `just` recipe is listed for reference; see
+[TROUBLESHOOTING §17.7](TROUBLESHOOTING.md#177-just-module-recipe-fails-with-cd-dir-no-such-file-or-directory)
+if a module recipe fails with a `cd` error.
+
+| Component            | Command                                         | `just` recipe          | Output                          |
+| -------------------- | ----------------------------------------------- | ---------------------- | ------------------------------- |
+| **Rust Library**     | `cargo build --release`                         | `just build::rust`     | `target/release/libnglab.so`    |
+| **Python Extension** | `uv run maturin develop --uv --release`         | n/a (see note below)   | `nglab/_nglab.*.so` in `.venv`  |
+| **TypeScript/Web**   | `npm run build --prefix typescript`             | `just build::typescript` | `typescript/dist/`            |
+| **Tauri Desktop**    | `npm run tauri build`                           | `just build::tauri`    | Platform-specific bundle        |
+| **Go crypto daemon** | `cd go && go build -o build/crypto-daemon ./cmd/crypto-daemon` | `just crypto::build` | `go/build/crypto-daemon` |
+| **C++ HFT daemon**   | `cmake -S cpp -B cpp/build && cmake --build cpp/build -j` | `just hft::build` | `cpp/build/hft_daemon`   |
+
+Note: `just build::python` runs `maturin` inside `python/`, which is the ML submodule with its
+own setuptools `pyproject.toml`. The maturin config lives in the root `pyproject.toml`, so run
+maturin from the root.
 
 ### Release Builds
 
@@ -303,8 +334,8 @@ just build  # Builds Rust, Python extension, TypeScript
 # Production Rust build
 cargo build --release --all-features
 
-# Production Python package
-cd python && maturin build --release
+# Production Python wheel (root pyproject.toml → rust/ via [tool.maturin])
+uv run maturin build --release
 
 # Production Tauri app
 cd typescript && npm run tauri build
@@ -358,8 +389,8 @@ docker compose up -d  # Starts PostgreSQL, Redis, Jaeger
 # Apply migrations
 cd migrations && psql -U postgres -d nglab -f V001__initial.sql
 
-# Reset database
-just reset-credentials
+# Reset the local credential databases (what `just command::reset-credentials` intends)
+rm -f assets/secrets/*.db
 ```
 
 ---
@@ -371,15 +402,14 @@ just reset-credentials
 **Flamegraph (CPU):**
 
 ```bash
-just profile orderbook
-# or: cargo flamegraph --bench orderbook
+cargo flamegraph -p nglab --bench orderbook_bench   # (just bench::profile orderbook_bench)
 ```
 
 **Criterion Benchmarks:**
 
 ```bash
-just bench
-# or: cargo bench
+just bench-run          # just bench::rust
+# or: cargo bench -p nglab
 ```
 
 **Memory (Valgrind):**
@@ -394,14 +424,13 @@ ms_print massif.out.*
 **py-spy (CPU sampling):**
 
 ```bash
-just profile-python python/src/pipeline/train_ppo.py
-# or: py-spy record -o profile.svg -- python script.py
+py-spy record -o profile.svg -- python python/src/main.py   # run from the repo root
 ```
 
 **cProfile (deterministic):**
 
 ```bash
-python -m cProfile -o profile.prof python/src/pipeline/train_ppo.py
+python -m cProfile -o profile.prof python/src/main.py
 snakeviz profile.prof
 ```
 
@@ -507,8 +536,8 @@ echo "pub mod mymodule;" >> rust/src/lib.rs
 # 3. Expose to Python via PyO3 (if needed)
 # Add #[pymodule] function in lib.rs
 
-# 4. Rebuild Python extension
-just build-python
+# 4. Rebuild Python extension (from the repo root)
+uv run maturin develop --uv --release
 ```
 
 ### Adding a React Component
@@ -545,7 +574,7 @@ cd typescript && npm test -- --grep "MyComponent"
 
 | Issue                               | Solution                                                |
 | ----------------------------------- | ------------------------------------------------------- |
-| `ModuleNotFoundError: nglab`        | Run `just build-python`                                 |
+| `ModuleNotFoundError: nglab`        | Run `uv run maturin develop --uv --release` (repo root) |
 | Rust build fails with linker errors | Install system deps: `sudo apt install build-essential` |
 | TypeScript types out of sync        | Run `npm run build` to regenerate                       |
 | Pre-commit hooks failing            | Run `just fix` to auto-fix                              |
