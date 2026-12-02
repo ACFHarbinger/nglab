@@ -991,9 +991,10 @@ mod tests {
 
     #[tokio::test]
     async fn shutdown_sends_sigterm() {
+        // A long grace period: finishing well before it proves SIGTERM worked.
         let spec = DaemonSpec::new("sleeper", "sleep")
             .arg("30")
-            .with_shutdown_timeout(Duration::from_secs(5));
+            .with_shutdown_timeout(Duration::from_secs(30));
         let sup = Supervisor::spawn(spec);
         let mut rx = sup.subscribe();
         let pid = match wait_status(&mut rx, |s| matches!(s, DaemonStatus::Running { .. })).await {
@@ -1006,11 +1007,7 @@ mod tests {
         let mut events = sup.events();
         sup.shutdown().await;
         // `sleep` dies on SIGTERM at once; no SIGKILL escalation was needed.
-        assert!(
-            started.elapsed() < Duration::from_secs(2),
-            "{:?}",
-            started.elapsed()
-        );
+        assert!(started.elapsed() < WAIT, "{:?}", started.elapsed());
         assert_eq!(sup.status(), DaemonStatus::Stopped);
         assert_eq!(events.recv().await.unwrap(), DaemonStatus::Stopped);
         assert!(
@@ -1046,7 +1043,7 @@ mod tests {
             took >= Duration::from_millis(300),
             "SIGTERM was not ignored: {took:?}"
         );
-        assert!(took < Duration::from_secs(3), "{took:?}");
+        assert!(took < WAIT, "{took:?}");
         assert_eq!(sup.status(), DaemonStatus::Stopped);
         assert!(
             !Path::new(&format!("/proc/{pid}")).exists(),
@@ -1064,7 +1061,8 @@ mod tests {
         wait_status(&mut rx, |s| matches!(s, DaemonStatus::Backoff { .. })).await;
         let started = Instant::now();
         sup.shutdown().await;
-        assert!(started.elapsed() < Duration::from_secs(1));
+        // The 30 s backoff sleep is cancelled, not waited out.
+        assert!(started.elapsed() < WAIT, "{:?}", started.elapsed());
         assert_eq!(sup.status(), DaemonStatus::Stopped);
     }
 
