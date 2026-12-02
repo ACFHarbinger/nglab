@@ -1,3 +1,21 @@
+//! Polymarket adapter: exposes the prediction-market scraper and CLOB price
+//! stream through the generic [`Exchange`] trait.
+//!
+//! Only search and streaming return live data:
+//!
+//! | Method | Backed by | Notes |
+//! | :--- | :--- | :--- |
+//! | `search_markets` | [`PolymarketScraper::search_markets`] | Active events whose title contains the query; one result per tradable market, with CLOB token ids in `token_ids`. |
+//! | `get_market_data` | [`PolymarketScraper::resolve_market`] | Only checks that the market id or slug exists. The quote is a fixed placeholder (`0.5`, bid `0.49`, ask `0.51`, volume `0.0`), not a live price. |
+//! | `get_historical_candles` | none | Returns `Ok` with an empty list. |
+//! | `stream_prices` | [`stream_polymarket_prices_loop`] | Takes CLOB token ids and forwards `Data` events as [`PriceUpdate`]s. Reconnects with backoff and never returns. |
+//! | `place_order` | none | Not supported; always returns `Err` (needs Polymarket wallet integration). |
+//!
+//! `connect` is a no-op because every call above uses public endpoints.
+//!
+//! [`PriceUpdate`]: super::PriceUpdate
+//! [`stream_polymarket_prices_loop`]: crate::web::streaming::stream_polymarket_prices_loop
+
 use super::{
     CustomerCandle, Exchange, MarketData, MarketSearchResult, OrderRequest, OrderResponse,
 };
@@ -5,11 +23,17 @@ use crate::web::polymarket::PolymarketScraper;
 use async_trait::async_trait;
 use std::error::Error;
 
+/// [`Exchange`] adapter for Polymarket prediction markets.
+///
+/// See the [module documentation](crate::web::exchanges::polymarket_adapter)
+/// for which methods return live data and which return placeholders.
 pub struct PolymarketAdapter {
     scraper: PolymarketScraper,
 }
 
 impl PolymarketAdapter {
+    /// Creates an adapter backed by a fresh [`PolymarketScraper`]. Performs no
+    /// network I/O.
     pub fn new() -> Self {
         Self {
             scraper: PolymarketScraper::new(),
@@ -59,15 +83,18 @@ impl Exchange for PolymarketAdapter {
         &self,
         symbol: &str,
     ) -> Result<MarketData, Box<dyn Error + Send + Sync>> {
-        // Usually Polymarket market data is fetched via resolve_market or streaming.
-        // This is a simplified fetch for a single market question/id.
+        // A throwaway scraper is used because `resolve_market` needs `&mut self`
+        // (this method only has `&self`) and appends the resolved token ids to
+        // the scraper's state, which must not leak into `self.scraper`.
+        //
+        // Resolving is only a validation step: it turns an unknown market id or
+        // slug into an `Err`. The metadata the scraper keeps (title and outcome
+        // names) holds no prices, so it is not read here.
         let mut scraper = PolymarketScraper::new();
         scraper.resolve_market(symbol).await?;
-        let meta = scraper.get_metadata();
 
-        // This doesn't actually give price.
-        // Real price comes from streaming or clob-api.
-        // For now returning mock/placeholder if we don't have a direct "get_price" method in scraper.
+        // The scraper exposes no price lookup, so this returns a fixed
+        // placeholder quote. Live prices come from `stream_prices`.
         Ok(MarketData {
             symbol: symbol.to_string(),
             price: 0.5, // Placeholder
@@ -104,11 +131,11 @@ impl Exchange for PolymarketAdapter {
         use std::sync::atomic::AtomicBool;
         use std::sync::Arc;
 
+        // The trait has no stop handle, so this flag is private and never
+        // cleared: the loop reconnects forever and this future only ends if the
+        // task running it is aborted or dropped. Only `Data` events are
+        // forwarded; status and health events have no `PriceUpdate` equivalent.
         let running = Arc::new(AtomicBool::new(true));
-
-        // This will block/run until stopped.
-        // In a real implementation we might want to return the handle.
-        // But for the trait we'll just implement the loop.
 
         stream_polymarket_prices_loop(symbols, running, move |event| {
             if let crate::web::streaming::StreamEvent::Data { asset_id, price } = event {

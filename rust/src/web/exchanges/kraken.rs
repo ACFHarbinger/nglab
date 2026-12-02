@@ -1,3 +1,26 @@
+//! Kraken spot adapter (public REST API and WebSocket API v1).
+//!
+//! Kraken names each pair three ways, and the methods expect different ones:
+//!
+//! - the **pair key** (`XXBTZUSD`), used by REST responses and returned as
+//!   [`MarketSearchResult::id`]. Pass it to `get_market_data`, which looks the
+//!   response up by the requested key (`get_historical_candles` also accepts
+//!   other spellings because it falls back to the first OHLC array returned);
+//! - the **altname** (`XBTUSD`), returned in [`MarketSearchResult::token_ids`];
+//! - the **WebSocket name** (`XBT/USD`), returned as [`MarketSearchResult::title`]
+//!   when Kraken provides one. This is the form `stream_prices` subscribes with.
+//!
+//! | Method | Endpoint | Notes |
+//! | :--- | :--- | :--- |
+//! | `search_markets` | `GET /0/public/AssetPairs` | Keeps `online` pairs whose altname or WebSocket name contains the upper-cased query. |
+//! | `get_market_data` | `GET /0/public/Ticker` | Last trade price, best bid/ask and rolling 24 h volume. |
+//! | `get_historical_candles` | `GET /0/public/OHLC` | Kraken has no count parameter, so the default page is fetched and the newest `limit` candles are kept. |
+//! | `stream_prices` | `wss://ws.kraken.com` | v1 `ticker` subscription; the price is the `c` (last trade) field. |
+//! | `place_order` | none | Not supported; always returns `Err`. |
+//!
+//! `connect` is a no-op because every call above uses public endpoints. Kraken
+//! reports failures in a non-empty `error` array, which is turned into `Err`.
+
 use super::{
     CustomerCandle, Exchange, MarketData, MarketSearchResult, OrderRequest, OrderResponse,
     PriceUpdate,
@@ -9,11 +32,16 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::error::Error;
 
+/// [`Exchange`] adapter for Kraken spot markets.
+///
+/// See the [module documentation](crate::web::exchanges::kraken) for the
+/// endpoints used and which pair name each method expects.
 pub struct Kraken {
     client: Client,
 }
 
 impl Kraken {
+    /// Creates an adapter with its own HTTP client. Performs no network I/O.
     pub fn new() -> Self {
         Self {
             client: Client::new(),

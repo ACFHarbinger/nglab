@@ -17,7 +17,12 @@ pub trait WebScraper {
     /**
      * Download data for selected targets and save to a CSV file.
      *
-     * @param output_path Path where the CSV will be saved.
+     * `output_path` is the file to create (or overwrite) with the CSV data.
+     *
+     * # Errors
+     *
+     * Returns an error if nothing is selected, a download fails, or the file
+     * cannot be written.
      */
     async fn download_csv(&self, output_path: &str) -> ArenaResult<()>;
 }
