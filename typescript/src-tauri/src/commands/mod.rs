@@ -6,6 +6,7 @@ pub mod auth;
 pub mod datasets;
 pub mod exchanges;
 pub mod health;
+pub mod hub;
 pub mod inference;
 pub mod integrations;
 pub mod moon;
