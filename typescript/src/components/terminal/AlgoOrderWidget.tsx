@@ -1,10 +1,43 @@
+/**
+ * Progress panel for the arena's running algorithmic execution
+ * orders (TWAP, VWAP, POV, IS).
+ *
+ * @module components/terminal/AlgoOrderWidget
+ */
 import { Activity, Play, CheckCircle, BarChart3 } from "lucide-react";
 
+/**
+ * Props for {@link AlgoOrderWidget}. Field names follow the `ArenaUpdate`
+ * payload they are copied from.
+ */
 interface AlgoOrderProps {
+    /**
+     * `ArenaUpdate.algo_orders`: serde externally tagged enum values, each a
+     * single-key object such as `{ TWAP: { total_quantity, executed_quantity,
+     * side, end_step, ... } }`. The key is shown as the algorithm name.
+     */
     algo_orders: any[];
+    /** `ArenaUpdate.step`; used to show elapsed and remaining steps. */
     current_step: number;
 }
 
+/**
+ * Lists active algorithmic orders with algorithm, side, a fill progress bar
+ * (`executed_quantity / total_quantity`) and, when the state has an
+ * `end_step`, the remaining step count. Shows an empty-state hint when no
+ * algorithms are running.
+ *
+ * Read-only: orders are submitted from `TradingFormWidget` ("Algo" order
+ * type, `submit_algo_order`) and progress arrives via `arena-update`.
+ *
+ * @param props - Algo order states and the current step (see `AlgoOrderProps`).
+ *
+ * @example
+ * ```tsx
+ * const { data } = useArena();
+ * <AlgoOrderWidget algo_orders={data?.algo_orders ?? []} current_step={data?.step ?? 0} />
+ * ```
+ */
 export function AlgoOrderWidget({ algo_orders, current_step }: AlgoOrderProps) {
     if (!algo_orders || algo_orders.length === 0) {
         return (

@@ -1,34 +1,15 @@
 /**
+ * High-fidelity trading terminal layout with chart, order book, trades, and execution form.
+ *
  * @module components/terminal/TerminalLayout
- * @description High-fidelity trading terminal layout with chart, order book, trades, and execution form.
  */
 import { useState, useEffect, useMemo } from "react";
 import clsx from "clsx";
-/**
- * @module components/terminal/MarketSidebar
- * @description Searchable sidebar for quickly switching between different trading pairs/markets.
- */
 import { MarketSidebar, Market } from "./MarketSidebar";
-/**
- * @module components/terminal/TerminalChart
- * @description Real-time price chart visualization for a selected market.
- */
 import { TerminalChart, ChartDataPoint } from "./TerminalChart";
 import { ChartToolbar, ChartType, Timeframe } from "../charts/ChartToolbar";
-/**
- * @module components/terminal/OrderBookWidget
- * @description Vertical limit order book visualization optimized for the trading terminal view.
- */
 import { OrderBookWidget } from "./OrderBookWidget";
-/**
- * @module components/terminal/RecentTradesWidget
- * @description Displays a list of the most recent trades for the active market.
- */
 import { RecentTradesWidget, Trade } from "./RecentTradesWidget";
-/**
- * @module components/terminal/TradingFormWidget
- * @description Form for placing buy/sell orders for the selected market.
- */
 import { TradingFormWidget } from "./TradingFormWidget";
 import { AlgoOrderWidget } from "./AlgoOrderWidget";
 import { MarketMakerWidget } from "./MarketMakerWidget";
@@ -52,9 +33,19 @@ import { SettingsView } from "../settings/SettingsView";
 import { ScenarioBuilder } from "../scenarios/ScenarioBuilder";
 import { toHeikinAshi } from "../../utils/heikinAshi";
 
+/** Views selectable from the terminal's tab bar; `"Trading"` is the chart view. */
 type Tab = "Trading" | "Analytics" | "Strategy" | "Backtest" | "Portfolio" | "Scenarios" | "Training" | "Paper" | "Settings";
 
 // Mock Data Generators
+// The terminal has no backend feed for candles, depth or trades yet, so the
+// chart history, order book and trade tape are generated client-side around
+// the selected market's price. Only the price itself can come from a live
+// stream (see the `livePrices` prop).
+
+/**
+ * Built-in demo markets (real Polymarket slugs and outcome token IDs) that
+ * are always listed in the sidebar, ahead of trending and favorite markets.
+ */
 const generateMockMarkets = () => [
   {
     id: "1",
@@ -164,6 +155,11 @@ const generateMockMarkets = () => [
   },
 ];
 
+/**
+ * Generates 201 random-walk OHLC bars ending now, spaced by `timeframe`
+ * (1m to 1d), starting from `currentPrice` at the oldest bar. The returned
+ * array is newest-first (see the note at the return statement).
+ */
 const generateMockHistory = (currentPrice: number, timeframe: string): ChartDataPoint[] => {
   const data: ChartDataPoint[] = [];
   let price = currentPrice;
@@ -189,14 +185,17 @@ const generateMockHistory = (currentPrice: number, timeframe: string): ChartData
 
     data.push({ time, open, high, low, close, value: close });
 
-    // Update price for next iteration (backwards?? No, usually we generate forwards. 
-    // But since we loop backwards i=200..0, we are effectively setting previous prices?
-    // Actually simplicity: Let's generate a random walk backwards from current price.
+    // Random-walk step for the next bar. Times run oldest to newest, so the
+    // oldest bar closes at `currentPrice` and later bars drift away from it.
     price = price - (Math.random() - 0.5) * 0.01;
   }
-  return data.reverse(); // Reverse to get chronological order
+  // Note: `data` is already in ascending time order here, so this reverse
+  // returns it newest-first. TerminalChart sorts the main series by time,
+  // but its indicator inputs and toHeikinAshi use array order.
+  return data.reverse();
 };
 
+/** Generates 15 random-size bid and ask levels 0.005 apart around `price`. */
 const generateMockOrderBook = (price: number) => {
   const bids: any = {};
   const asks: any = {};
@@ -209,6 +208,7 @@ const generateMockOrderBook = (price: number) => {
   return { bids, asks };
 };
 
+/** Generates 20 random trades near `price`, one every 30 s going back from now. */
 const generateMockTrades = (price: number): Trade[] => {
   const trades: Trade[] = [];
   const now = Math.floor(Date.now() / 1000);
@@ -229,22 +229,38 @@ const generateMockTrades = (price: number): Trade[] => {
  * Props for the TerminalLayout component.
  */
 interface Props {
-  /** Real-time live price map. */
+  /**
+   * Real-time live price map keyed by market ID or outcome token ID
+   * (`usePolymarket().livePrices`). Drives the header price, the sidebar and
+   * the live tail of the chart.
+   */
   livePrices: Record<string, number>;
-  /** Metadata for the currently active market. */
+  /**
+   * Metadata for the currently active market. When its `title` matches a
+   * listed market's `name`, the terminal selects that market (on mount and
+   * whenever the title changes).
+   */
   activeMarket: MarketMetadata | null;
-  /** Function to start streaming market data. */
+  /**
+   * Function to start streaming market data (`usePolymarket().startStream`).
+   * Called with the selected market's `marketData.id` (or its `id`) each
+   * time the selection changes. Omit to disable streaming.
+   */
   startStream?: (
     marketSource: string,
     metadata: MarketMetadata,
   ) => Promise<void>;
-  /** Function to stop the current stream. */
+  /**
+   * Function to stop the current stream (`usePolymarket().stopStream`).
+   * Called before each new stream and on cleanup; should be a stable
+   * function, because a new identity also restarts the stream.
+   */
   stopStream?: () => Promise<void>;
-  /** Set of favorite market IDs. */
+  /** Set of favorite market IDs (from `useFavorites`). */
   favoriteIds: Set<string>;
-  /** Array of favorite market data. */
+  /** Favorite markets (from `useFavorites`); they are merged into the sidebar list. */
   favorites: FavoriteMarket[];
-  /** Callback to toggle favorite status. */
+  /** Callback to toggle favorite status; receives the sidebar `Market`. */
   toggleFavorite: (market: any) => void;
 }
 
@@ -252,6 +268,47 @@ interface Props {
  * The core trading terminal interface.
  * Integrates Chart, Order Book, Recent Trades, and Trading execution form.
  * Manages local state for mock data and coordinates live data updates.
+ *
+ * Layout, left to right: `MarketSidebar`, the center pane (header with
+ * price, alert and notification buttons, a tab bar and the active tab),
+ * a column with `OrderBookWidget`, `RecentTradesWidget`, `AlgoOrderWidget`
+ * and `MarketMakerWidget`, and the `TradingFormWidget`. The center tabs are
+ * Trading (chart with `ChartToolbar`, `IndicatorOverlay`, `TerminalChart`),
+ * Analytics, Strategy, Backtest, Portfolio, Training Pipeline, Paper
+ * Trading and Settings.
+ *
+ * Data sources:
+ * - Market list: built-in demo markets, `get_trending_markets` (fetched
+ *   once on mount) and the `favorites` prop, de-duplicated by ID.
+ * - Live price: `livePrices` for the selected market's ID or first outcome
+ *   token; the stream is (re)started through `startStream` on selection.
+ * - Chart history, order book and recent trades: generated client-side
+ *   (see the mock generators above) and regenerated when the market or
+ *   timeframe changes; live prices are appended to the chart.
+ * - Arena simulation (`useArena`): algo orders, market maker status and the
+ *   Analytics tab metrics. Paper mode badge: `usePaperTrading`.
+ * - Notifications and price alerts: `NotificationCenter` and `AlertConfig`.
+ *
+ * A fixed debug overlay in the bottom-right corner shows stream activity
+ * (number of streamed assets and the last update).
+ *
+ * @param props - Streaming and favorites state from the app root (see `Props`).
+ *
+ * @example
+ * ```tsx
+ * const { livePrices, activeMarket, startStream, stopStream } = usePolymarket();
+ * const { favorites, favoriteIds, toggleFavorite } = useFavorites();
+ *
+ * <TerminalLayout
+ *   livePrices={livePrices}
+ *   activeMarket={activeMarket}
+ *   startStream={startStream}
+ *   stopStream={stopStream}
+ *   favorites={favorites}
+ *   favoriteIds={favoriteIds}
+ *   toggleFavorite={toggleFavorite}
+ * />
+ * ```
  */
 export function TerminalLayout({
   livePrices,
@@ -534,14 +591,13 @@ export function TerminalLayout({
   const stepInfo = {
     portfolio_value: arenaData?.portfolio_value || 0,
     position: arenaData?.position || 0,
-    cash: (arenaData?.portfolio_value || 0) - (arenaData?.position || 0) * (selectedMarket.price || 0), // Approx cash if not sent directly, but env sends separate cash usually? 
-    // Actually arenaData usually doesn't send raw cash, let's verify. 
-    // ArenaData has portfolio_value and position. Cash = PV - PosVal. 
-    // Wait, let's check ArenaUpdate again. It has portfolio_value. It DOES NOT have cash explicitly in the interface I just saw?
-    // Check gym.rs: Obs has it. StepInfo has it. But ArenaUpdate struct on Rust side?
-    // I need to check `rust/src/simulation/arena.rs` or wherever `ArenaUpdate` is defined to make sure `cash` is there or derive it.
-    // For now, derive it or just put 0.
-    sharpe_ratio: 0, // Need to add to ArenaUpdate if missing
+    cash: (arenaData?.portfolio_value || 0) - (arenaData?.position || 0) * (selectedMarket.price || 0), // Approximation: portfolio value minus position value.
+    // `ArenaUpdate` (typescript/src-tauri/src/state.rs) carries no cash
+    // field, so cash is derived above. Note that it values the arena
+    // position at the selected terminal market's price, not at the arena
+    // mid-price (`arenaData.price`).
+    // `ArenaUpdate` has no Sharpe ratio either, so it is reported as 0.
+    sharpe_ratio: 0, // Not provided by ArenaUpdate.
     total_steps: arenaData?.step || 0,
     pnl: arenaData?.pnl || 0,
     return_pct: arenaData?.return_pct || 0,
@@ -770,6 +826,7 @@ export function TerminalLayout({
   );
 }
 
+/** Underlined tab in the terminal's center tab bar; `active` highlights it. */
 function TabButton({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
   return (
     <button

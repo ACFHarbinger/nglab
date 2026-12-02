@@ -1,3 +1,9 @@
+/**
+ * Searchable, filterable market list for switching the terminal
+ * between markets, with exchange selection and favorite toggles.
+ *
+ * @module components/terminal/MarketSidebar
+ */
 import { useState, useMemo } from "react";
 import {
   Search,
@@ -34,7 +40,13 @@ export interface Market {
   isFavorite?: boolean;
   /** Supplemental market data (Polymarket specific). */
   marketData?: {
+    /** Market ID or slug passed to `stream_polymarket_prices`. */
     id: string;
+    /**
+     * Outcome tokens. The first entry is treated as the primary ("Yes")
+     * outcome for live pricing; more than two entries make it a
+     * multi-outcome market.
+     */
     outcomes?: Array<{ id: string; name: string }>;
   };
 }
@@ -43,26 +55,57 @@ export interface Market {
  * Props for the MarketSidebar component.
  */
 interface MarketSidebarProps {
-  /** List of available markets. */
+  /** Markets to list (the terminal passes mock, trending and favorite markets). */
   markets: Market[];
-  /** ID of the currently selected market. */
+  /** ID of the currently selected market; that row is highlighted. */
   activeMarketId?: string;
-  /** Callback when a market is selected. */
+  /** Called with a market's `id` when its row is clicked. */
   onSelectMarket: (id: string) => void;
-  /** Real-time price map. */
+  /**
+   * Live prices keyed by market ID or outcome token ID. A row shows a live
+   * price when either its `id` or its first outcome's token ID has an entry.
+   */
   livePrices?: Record<string, number>;
-  /** Set of favorite market IDs. */
+  /** IDs of favorite markets; drives the star icon and the Favorites filter. */
   favoriteIds?: Set<string>;
-  /** Callback to toggle favorite status. */
+  /** Called with the full market when its star is clicked; omit to hide the star. */
   onToggleFavorite?: (market: Market) => void;
 }
 
+/** List filter: everything, favorites only, or markets with more than two outcomes. */
 type FilterMode = "all" | "favorites" | "multi-outcome";
 
 /**
- * Sidebar component for navigating between different markets.
- * specific features include search, filtering by category/favorites,
- * and live price updates in the list view.
+ * Sidebar for navigating between markets in the trading terminal.
+ *
+ * Features:
+ * - Exchange selector bound to {@link useExchange} (`list_exchanges`,
+ *   `set_active_exchange`).
+ * - A search box that filters the `markets` prop locally by name or symbol
+ *   and, from the third character on, also queries the active exchange
+ *   through {@link useMarket} (`search_exchange_markets`), listing those
+ *   results in a separate section above the main list.
+ * - Filters for all markets, favorites and multi-outcome markets.
+ * - Per-row price (highlighted when live from `livePrices`), 24 h change,
+ *   volume, an outcome preview for multi-outcome markets and an optional
+ *   favorite toggle.
+ *
+ * Selection and favorites are controlled by the parent through
+ * `activeMarketId`, `onSelectMarket` and `onToggleFavorite`.
+ *
+ * @param props - Markets, selection and live data (see `MarketSidebarProps`).
+ *
+ * @example
+ * ```tsx
+ * <MarketSidebar
+ *   markets={markets}
+ *   activeMarketId={selectedId}
+ *   onSelectMarket={setSelectedId}
+ *   livePrices={livePrices}
+ *   favoriteIds={favoriteIds}
+ *   onToggleFavorite={toggleFavorite}
+ * />
+ * ```
  */
 export function MarketSidebar({
   markets,

@@ -1,3 +1,9 @@
+/**
+ * Main price chart of the trading terminal (area or candles)
+ * with technical indicator overlays, built on Lightweight Charts.
+ *
+ * @module components/terminal/TerminalChart
+ */
 import {
   createChart,
   ColorType,
@@ -16,24 +22,80 @@ import { ChartType } from "../charts/ChartToolbar";
 /**
  * Single data point for the chart.
  * Can be simple value (Area) or OHLC (Candle).
+ *
+ * Fill `value` for area charts and `open`/`high`/`low`/`close` for candles;
+ * filling both lets the same array serve either chart type. Missing fields
+ * fall back to each other (area uses `value ?? close`, candles use each OHLC
+ * field `?? value`), and indicators are computed from `close ?? value`.
  */
 export interface ChartDataPoint {
+  /** Bar time as a Unix timestamp in seconds; must be unique per point. */
   time: number;
+  /** Single price for area charts (and fallback for missing OHLC fields). */
   value?: number;
+  /** Candle open. */
   open?: number;
+  /** Candle high. */
   high?: number;
+  /** Candle low. */
   low?: number;
+  /** Candle close; also the input to indicator calculations. */
   close?: number;
 }
 
+/**
+ * Props for {@link TerminalChart}.
+ */
 interface TerminalChartProps {
+  /** Points to plot, in any order (they are sorted by `time` before drawing). */
   data: ChartDataPoint[];
+  /** Area line/fill color as a 6-digit hex string (default `#22c55e`). Ignored for candles. */
   color?: string;
+  /**
+   * Fixed height in pixels. When omitted the chart takes its container's
+   * height at mount time (falling back to 400 px); width always tracks
+   * window resizes.
+   */
   height?: number;
+  /** Indicator overlays to draw (default none); see `IndicatorOverlay`. */
   indicators?: IndicatorConfig[];
+  /** Main series style (default `"Area"`). `"HeikinAshi"` draws `data` as plain candles. */
   chartType?: ChartType;
 }
 
+/**
+ * Lightweight Charts wrapper used by the terminal's Trading tab and by the
+ * backtest equity curve.
+ *
+ * - Draws `data` as an area series or as candlesticks (`"Candle"` and
+ *   `"HeikinAshi"` both use the candlestick series; Heikin-Ashi smoothing
+ *   must be applied to `data` by the caller).
+ * - Recreates the main series when `chartType` or `color` changes and calls
+ *   `setData` with the full, time-sorted array whenever `data` changes.
+ * - Indicators: SMA and EMA as lines on the main price scale, Bollinger
+ *   Bands as upper/middle/lower lines, RSI as a line on its own `rsi`
+ *   price scale in the bottom 20% of the pane (the main scale's bottom
+ *   margin grows to make room while an RSI is active).
+ * - Shows a "Loading chart data..." overlay while `data` is empty. The
+ *   chart container stays mounted and every hook runs on each render, so an
+ *   instance may safely go from empty to non-empty `data`.
+ *
+ * @param props - Data, styling and overlays (see `TerminalChartProps`).
+ *
+ * @example
+ * ```tsx
+ * <div className="relative h-96">
+ *   <TerminalChart
+ *     data={[
+ *       { time: 1767225600, open: 0.5, high: 0.52, low: 0.49, close: 0.51, value: 0.51 },
+ *       { time: 1767225660, open: 0.51, high: 0.53, low: 0.5, close: 0.52, value: 0.52 },
+ *     ]}
+ *     chartType="Candle"
+ *     indicators={[{ id: "sma20", type: "SMA", period: 20, color: "#f59e0b" }]}
+ *   />
+ * </div>
+ * ```
+ */
 export function TerminalChart({
   data,
   color = "#22c55e",
@@ -45,7 +107,8 @@ export function TerminalChart({
   const chartRef = useRef<IChartApi | null>(null);
   const mainSeriesRef = useRef<ISeriesApi<"Area"> | ISeriesApi<"Candlestick"> | null>(null);
 
-  // Keep track of indicator series to update/remove them
+  // Keep track of indicator series to update/remove them. Keys are the
+  // indicator `id`, or `${id}-mid|upper|lower` for the three Bollinger lines.
   const indicatorSeriesRefs = useRef<Map<string, ISeriesApi<"Line"> | ISeriesApi<"Area">>>(new Map());
   // First timestamp of the data set the view was last fitted to; a new data
   // set (market or timeframe switch) re-fits, appended live ticks do not.
@@ -176,7 +239,7 @@ export function TerminalChart({
     }
   }, [data, chartType, hasData]);
 
-  // Manage Indicators logic remains similar but needs to use `d.close ?? d.value`
+  // Sync indicator series with `indicators`, computing them from `close ?? value`.
   useEffect(() => {
     if (!chartRef.current || !hasData) return;
 
@@ -184,7 +247,9 @@ export function TerminalChart({
     const activeIds = new Set(indicators.map(i => i.id));
     const currentSeriesMap = indicatorSeriesRefs.current;
 
-    // ... removal logic ...
+    // Remove series whose key is not an active indicator id. Bollinger
+    // sub-series keys (`${id}-mid` etc.) never match, so they are removed and
+    // re-created on every run of this effect.
     for (const [id, series] of currentSeriesMap.entries()) {
       if (!activeIds.has(id)) {
         chart.removeSeries(series);
@@ -196,7 +261,8 @@ export function TerminalChart({
     const prices = data.map(d => d.close ?? d.value ?? 0);
     const times = data.map(d => d.time as Time);
 
-    // ... loop indicators ...
+    // Compute each indicator and create or update its series. Leading
+    // warm-up values (null) are dropped; `v || NaN` also drops exact zeros.
     indicators.forEach(ind => {
       let seriesData: { time: Time; value: number }[] = [];
 
@@ -207,7 +273,7 @@ export function TerminalChart({
         const ema = calculateEMA(prices, ind.period);
         seriesData = ema.map((v, i) => ({ time: times[i], value: v || NaN })).filter(d => !isNaN(d.value));
       }
-      // ... RSI, BB ... same as before
+      // RSI: own price scale pinned to the bottom 20% of the pane.
       else if (ind.type === "RSI") {
         const rsi = calculateRSI(prices, ind.period);
         seriesData = rsi.map((v, i) => ({ time: times[i], value: v || NaN })).filter(d => !isNaN(d.value));

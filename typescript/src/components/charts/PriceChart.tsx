@@ -1,6 +1,8 @@
 /**
+ * Line chart of simulated mid-price and portfolio value over
+ * simulation steps (rendered on the Simulation tab).
+ *
  * @module components/charts/PriceChart
- * @description High-performance financial line chart for visualizing market prices and portfolio value.
  */
 import {
   createChart,
@@ -16,16 +18,31 @@ import { ArenaUpdate } from "../../hooks/useArena";
  * Props for the PriceChart component.
  */
 interface PriceChartProps {
-  /** Array of arena updates containing price and portfolio data */
+  /**
+   * Arena updates in chronological order, typically `history` from
+   * `useArena()`. `step` is used as the time coordinate, `price` feeds the
+   * price line and `portfolio_value` the portfolio line.
+   */
   data: ArenaUpdate[];
 }
 
 /**
- * High-performance financial line chart using TradingView's Lightweight Charts.
+ * Two-line simulation chart built on TradingView's Lightweight Charts:
+ * mid-price (green, right price scale) and portfolio value (blue, separate
+ * left price scale), both plotted against the simulation step.
  *
- * Optimized for rendering thousands of data points with smooth zooming and panning.
- * Automatically adapts to the container size using a ResizeObserver.
- * Visualizes both current price and portfolio value.
+ * The chart is created once on mount at a fixed 400 px height and at the
+ * container's width at that moment; it does not track later resizes.
+ * Series data is replaced (`setData`) whenever `data.length` changes, so
+ * pass a growing array of updates.
+ *
+ * @param props - The arena updates to plot (see `PriceChartProps`).
+ *
+ * @example
+ * ```tsx
+ * const { history } = useArena();
+ * <PriceChart data={history} />
+ * ```
  */
 export function PriceChart({ data }: PriceChartProps) {
   const chartContainerRef = useRef<HTMLDivElement>(null);
@@ -85,7 +102,8 @@ export function PriceChart({ data }: PriceChartProps) {
     };
   }, []);
 
-  // Update data
+  // Update data. Keyed on `data.length` only, so a same-length array with
+  // new contents (for example a capped rolling window) does not redraw.
   useEffect(() => {
     if (!priceSeriesRef.current || !portfolioSeriesRef.current) return;
 

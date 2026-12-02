@@ -1,24 +1,53 @@
-
+/**
+ * Floating "Indicators" menu for adding and removing technical
+ * indicator overlays (SMA, EMA, Bollinger Bands, RSI) on a price chart.
+ *
+ * @module components/charts/IndicatorOverlay
+ */
 import { useState } from "react";
 import { Settings, X, Plus } from "lucide-react";
 
+/**
+ * Supported technical indicators. Their math lives in
+ * `src/utils/indicators.ts`; `TerminalChart` renders them.
+ */
 export type IndicatorType = "SMA" | "EMA" | "BollingerBands" | "RSI";
 
+/**
+ * Configuration of one indicator instance drawn on the chart.
+ */
 export interface IndicatorConfig {
+    /** Unique instance ID (the terminal assigns one with `nanoid()`). */
     id: string;
+    /** Which indicator to compute. */
     type: IndicatorType;
+    /** Look-back window in bars (the menu defaults to 14 for RSI, 20 otherwise). */
     period: number;
+    /** Line color as a 6-digit hex string such as `#f59e0b` (alpha suffixes are appended to it). */
     color: string;
+    /** Band width in standard deviations; Bollinger Bands only (default 2). */
     stdDev?: number; // For Bollinger Bands
 }
 
+/**
+ * Props for {@link IndicatorOverlay}. The list of indicators is owned by
+ * the parent; the overlay only reports user intent through callbacks.
+ */
 interface IndicatorOverlayProps {
+    /** Indicators currently drawn on the chart. */
     activeIndicators: IndicatorConfig[];
+    /** Called with a default config (no `id`) when the user adds an indicator. */
     onAddIndicator: (config: Omit<IndicatorConfig, "id">) => void;
+    /** Called with the instance ID when the user removes an indicator. */
     onRemoveIndicator: (id: string) => void;
+    /**
+     * Reserved for editing an indicator's period or color. Required by the
+     * type but not called yet: the overlay has no edit controls.
+     */
     onUpdateIndicator: (id: string, updates: Partial<IndicatorConfig>) => void;
 }
 
+/** Indicators offered in the "Add New" grid, with their default colors. */
 const AVAILABLE_INDICATORS: { type: IndicatorType; label: string; defaultColor: string }[] = [
     { type: "SMA", label: "Simple Moving Average", defaultColor: "#f59e0b" },
     { type: "EMA", label: "Exponential Moving Average", defaultColor: "#3b82f6" },
@@ -26,6 +55,33 @@ const AVAILABLE_INDICATORS: { type: IndicatorType; label: string; defaultColor: 
     { type: "RSI", label: "Relative Strength Index", defaultColor: "#ec4899" },
 ];
 
+/**
+ * Collapsible indicator manager rendered over the top-left corner of a chart.
+ *
+ * Shows a button with the active-indicator count; opening it lists the
+ * active indicators (hover to reveal the remove button) and a grid of
+ * indicator types to add with default parameters. It is absolutely
+ * positioned, so place it in a `relative` container with the chart.
+ *
+ * @param props - Active indicators and add/remove callbacks (see `IndicatorOverlayProps`).
+ *
+ * @example
+ * ```tsx
+ * const [indicators, setIndicators] = useState<IndicatorConfig[]>([]);
+ *
+ * <div className="relative h-96">
+ *   <IndicatorOverlay
+ *     activeIndicators={indicators}
+ *     onAddIndicator={(cfg) => setIndicators((xs) => [...xs, { ...cfg, id: nanoid() }])}
+ *     onRemoveIndicator={(id) => setIndicators((xs) => xs.filter((x) => x.id !== id))}
+ *     onUpdateIndicator={(id, patch) =>
+ *       setIndicators((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)))
+ *     }
+ *   />
+ *   <TerminalChart data={points} indicators={indicators} />
+ * </div>
+ * ```
+ */
 export function IndicatorOverlay({
     activeIndicators,
     onAddIndicator,

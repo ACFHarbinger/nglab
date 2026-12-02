@@ -1,44 +1,70 @@
-
+/**
+ * Dependency-free SVG market-depth chart (cumulative bid/ask
+ * volume against price).
+ *
+ * @module components/charts/DepthChart
+ */
 import { useMemo } from "react";
 
+/**
+ * One aggregated price level. Structurally compatible with the arena's
+ * `PriceLevel` (extra fields such as `orders` are ignored).
+ */
 interface DepthLevel {
+    /** Level price. */
     price: number;
+    /** Total resting quantity at this price. */
     total_quantity: number;
 }
 
+/**
+ * Props for {@link DepthChart}.
+ */
 interface DepthChartProps {
+    /** Bid levels in any order; the chart sorts them best (highest) first. */
     bids: DepthLevel[];
+    /** Ask levels in any order; the chart sorts them best (lowest) first. */
     asks: DepthLevel[];
+    /**
+     * Declared for a fixed y-axis ceiling but currently ignored: the y-axis
+     * always scales to the larger cumulative side plus 10% headroom.
+     */
     maxVolume?: number;
+    /** Chart height in pixels (default `100`). Width always fills the parent. */
     height?: number;
 }
 
+/**
+ * Market-depth chart: green area for cumulative bid volume, red area for
+ * cumulative ask volume, with price on the x-axis.
+ *
+ * Rendered as a single SVG with a `0 0 100 100` viewBox and
+ * `preserveAspectRatio="none"`, so it stretches to any container without a
+ * charting library. There are no axes, labels or tooltips; it is meant as a
+ * compact visual next to a textual order book (see `OrderBookWidget`).
+ * Renders empty polygons when both sides are empty.
+ *
+ * @param props - Book levels and sizing (see `DepthChartProps`).
+ *
+ * @example
+ * ```tsx
+ * <DepthChart
+ *   bids={[{ price: 0.49, total_quantity: 120 }, { price: 0.48, total_quantity: 300 }]}
+ *   asks={[{ price: 0.51, total_quantity: 90 }, { price: 0.52, total_quantity: 250 }]}
+ *   height={200}
+ * />
+ * ```
+ */
 export function DepthChart({ bids, asks, height = 100 }: DepthChartProps) {
-    // We need to construct the points for the SVG areas
-    // Bids: Sorted Descending Price (High to Low). Chart usually goes Left (Low) to Right (High).
-    // Standard Depth Chart: X-axis is Price, Y-axis is Cumulative Volume.
-    //   Left side: Bids (Green), Right side: Asks (Red).
-    //   Center is the Mid Price.
+    // Layout (standard exchange depth chart):
+    //   x-axis = price, increasing left to right; y-axis = cumulative volume.
+    //   Bids (green) sit left of the spread, asks (red) right of it; the two
+    //   areas meet around the mid price.
+    //   Volume accumulates outward from the best price: each side is lowest at
+    //   its best level and rises toward its worst level (away from the mid).
+    // Points are computed in a 0-100 x 0-100 space matching the SVG viewBox.
 
     const data = useMemo(() => {
-        // Cumulative Sums
-        // Bids come sorted High to Low (Best Bid first).
-        // For depth chart (Left side is Bid), we want prices increasing left to right?
-        // Actually, usually Depth Chart is:
-        //   X: Price. Y: Volume.
-        //   Bids on Left (Lower prices), Asks on Right (Higher prices).
-        //   But wait, Best Bid is the HIGHEST bid price. Best Ask is LOWEST ask price.
-        //   So they meet in the middle.
-        //   Bids curve starts from left (Low Price) and goes up to Best Bid (High Price)?
-        //   NO, traditionally:
-        //     Bids: Area on the left. X axis from MinBid to MaxBid (Best). Y is cumulative from Best down to Min?
-        //     Let's follow standard CEX style:
-        //       Center: Mid Price.
-        //       Left of Center: Bids. increasing volume as we move LEFT (away from mid price).
-        //       Right of Center: Asks. increasing volume as we move RIGHT (away from mid price).
-
-        // Let's normalize to a 0-100 coordinate space or SVG pixels.
-
         if (bids.length === 0 && asks.length === 0) return { bidPoints: "", askPoints: "" };
 
         const sortedBids = [...bids].sort((a, b) => b.price - a.price); // Best bid first (High)
@@ -78,17 +104,11 @@ export function DepthChart({ bids, asks, height = 100 }: DepthChartProps) {
         const getX = (p: number) => ((p - minPrice) / (maxPrice - minPrice)) * 100;
         const getY = (v: number) => 100 - (v / maxCumVol) * 100; // SVG Y is top-down
 
-        // Build Bid Polyline (Area)
-        // It should start at bottom-left (worst price, 0 vol? No, worst price, max vol? No).
-        // Bids accumulate starting from Best Bid (at Mid).
-        // At Best Bid, Vol = Size[0]. At Worst Bid, Vol = Total Bid Vol.
-        // So curve goes from (BestBid, Size0) to (WorstBid, Total).
-        // And fill should go down to Y=100.
-
+        // Bid area polygon: start on the baseline (y=100) under the best bid,
+        // trace the cumulative curve from (bestBid, size of best level) out to
+        // (worstBid, total bid volume), then drop back to the baseline under
+        // the worst bid so the polygon fill covers the area under the curve.
         let bidPoints = "";
-        // Start at bottom right of bid side (Best Bid, 0 vol - effectively mid) -> actually Best Bid, vol=0 is not quite right,
-        // usually it starts at (BestBid, 0) and goes up? No, first bar has volume.
-        // Let's start path at (BestBid, 100) (Bottom)
         if (bidData.length > 0) {
             bidPoints += `${getX(bidData[0].price)},100 `; // Start bottom at best bid
             bidData.forEach((pt) => {
@@ -97,7 +117,7 @@ export function DepthChart({ bids, asks, height = 100 }: DepthChartProps) {
             bidPoints += `${getX(bidData[bidData.length - 1].price)},100`; // Close to bottom at worst bid
         }
 
-        // Ask Polyline
+        // Ask area polygon: same construction, mirrored to the right of the spread.
         let askPoints = "";
         if (askData.length > 0) {
             askPoints += `${getX(askData[0].price)},100 `; // Start bottom at best ask

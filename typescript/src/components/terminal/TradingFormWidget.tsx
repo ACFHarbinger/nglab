@@ -1,3 +1,9 @@
+/**
+ * Order entry form of the trading terminal: standard orders
+ * (limit, FOK, IOC, bracket, pegged, algorithmic) and multi-leg combo orders.
+ *
+ * @module components/terminal/TradingFormWidget
+ */
 import { useState, useMemo, useEffect } from "react";
 import clsx from "clsx";
 import { Wallet, Info, ChevronDown, Layers, Settings } from "lucide-react";
@@ -6,15 +12,27 @@ import { usePaperTrading } from "../../hooks/usePaperTrading";
 
 import { ComboBuilder, SpreadLeg } from "../trading/ComboBuilder";
 
+/**
+ * Order types offered in the form. On submit each maps to a Tauri command:
+ * `Limit` → `submit_limit_order`, `FOK` → `submit_fok_order`,
+ * `IOC` → `submit_ioc_order`, `Bracket` → `submit_bracket_order`,
+ * `Pegged` → `submit_pegged_order`, `Algo` → `submit_algo_order`.
+ * `Market` is selectable but has no command mapping yet, so submitting it
+ * does nothing.
+ */
 type OrderType = "Limit" | "Market" | "FOK" | "IOC" | "Bracket" | "Pegged" | "Algo";
+/** Execution algorithm sent as `algo_type` with an `Algo` order. */
 type AlgoType = "TWAP" | "VWAP" | "POV";
+/** Reference price a `Pegged` order tracks (plus `pegOffset`). */
 type PegReference = "BestBid" | "BestAsk" | "MidPoint";
 
 /**
  * Represents a market outcome (e.g., "Yes", "Trump").
  */
 interface Outcome {
+  /** Outcome token ID; used to look up its price in `livePrices`. */
   id: string;
+  /** Display name shown on the outcome buttons. */
   name: string;
 }
 
@@ -22,13 +40,26 @@ interface Outcome {
  * Props for the TradingFormWidget.
  */
 interface TradingFormProps {
-  /** Market ticker symbol. */
+  /**
+   * Market ticker symbol. Required by the type but currently unused: the
+   * form neither displays it nor includes it in submitted orders.
+   */
   symbol: string;
-  /** Current best price (mid-market or last). */
+  /**
+   * Current price of the primary outcome (mid-market or last). For binary
+   * markets without live outcome prices, the second outcome is priced at
+   * `1 - currentPrice`.
+   */
   currentPrice: number;
-  /** List of available outcomes. */
+  /**
+   * Available outcomes; defaults to Yes/No when omitted or empty. More than
+   * two outcomes switch the form to a multi-outcome dropdown.
+   */
   outcomes?: Outcome[];
-  /** Real-time price map for multi-outcome pricing. */
+  /**
+   * Live prices keyed by outcome token ID. Missing multi-outcome prices fall
+   * back to an even split (`1 / outcomes.length`).
+   */
   livePrices?: Record<string, number>;
 }
 
@@ -93,9 +124,40 @@ const outcomeColors = [
 ];
 
 /**
- * Order execution form for placing Limit and Market orders.
+ * Order execution form for the trading terminal.
  * Supports both Binary and Multi-Outcome markets with dynamic UI.
  * Handles estimated shares, potential payout, and profit calculations.
+ *
+ * Two modes, selected by tabs at the top:
+ * - **Standard**: pick an outcome and buy/sell side, an order type (see
+ *   `OrderType` for the command each one calls) and its parameters (limit
+ *   price, bracket stop-loss/take-profit, peg reference and offset, or algo
+ *   type, duration and participation rate), then an amount. Shows
+ *   estimated shares (`amount / price`), the $1-per-share payout, profit
+ *   and a 0.1% fee estimate. Arguments are sent as `quantity` (the amount
+ *   field), `side` (`"Bid"`/`"Ask"`) and, for priced types, `price`.
+ * - **Combo**: a `ComboBuilder` for multi-leg spreads, submitted with
+ *   `submit_spread_order`.
+ *
+ * The backend routes limit, FOK, IOC, bracket and pegged orders to the
+ * paper account while paper mode ({@link usePaperTrading}) is on and to
+ * the arena order book otherwise; algo and spread orders always go to the
+ * arena. The submit button is labelled "Paper" and outlined in paper mode.
+ * Results are reported with `window.alert`. Wallet balance (1000) and
+ * position size (500) shown next to the amount are placeholders, as are the
+ * combo's market list, limit price and quantity.
+ *
+ * @param props - Market prices and outcomes (see `TradingFormProps`).
+ *
+ * @example
+ * ```tsx
+ * <TradingFormWidget
+ *   symbol="BTC"
+ *   currentPrice={0.53}
+ *   outcomes={[{ id: "yes-token", name: "Yes" }, { id: "no-token", name: "No" }]}
+ *   livePrices={livePrices}
+ * />
+ * ```
  */
 export function TradingFormWidget({
   currentPrice,
@@ -135,6 +197,10 @@ export function TradingFormWidget({
   const [duration, setDuration] = useState<string>("100");
   const [participationRate, setParticipationRate] = useState<string>("0.1");
 
+  // Submits the standard-mode order. The price is read back from the DOM:
+  // `querySelector` returns the first `placeholder='0.00'` input in the
+  // document, which is the price field when it is rendered (Limit, FOK, IOC,
+  // Bracket) and otherwise the amount field.
   const handleSubmit = async () => {
     const qty = parseFloat(amount);
     const price = parseFloat(document.querySelector<HTMLInputElement>("input[placeholder='0.00']")?.value || "0");
