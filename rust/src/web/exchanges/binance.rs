@@ -1,3 +1,18 @@
+//! Binance spot adapter (public REST and WebSocket APIs).
+//!
+//! Symbols are Binance spot symbols such as `BTCUSDT`, as returned in
+//! [`MarketSearchResult::id`].
+//!
+//! | Method | Endpoint | Notes |
+//! | :--- | :--- | :--- |
+//! | `search_markets` | `GET /api/v3/exchangeInfo` | Downloads the full symbol list and keeps `TRADING` symbols whose symbol or base asset contains the upper-cased query. |
+//! | `get_market_data` | `GET /api/v3/ticker/price` | Last price only: `best_bid` and `best_ask` are synthesised as `price - 0.01` and `price + 0.01`, and `volume` is `0.0`. |
+//! | `get_historical_candles` | `GET /api/v3/klines` | `interval` and `limit` are passed through, so Binance's own interval codes and limit cap apply. |
+//! | `stream_prices` | `wss://stream.binance.com:9443/stream` | Combined `<symbol>@ticker` streams; the price is the `c` (last price) field. |
+//! | `place_order` | none | Paper trading: logs the order and reports it `FILLED` without contacting Binance. |
+//!
+//! `connect` is a no-op because every call above uses public endpoints.
+
 use super::{
     CustomerCandle, Exchange, MarketData, MarketSearchResult, OrderRequest, OrderResponse,
 };
@@ -6,11 +21,16 @@ use reqwest::Client;
 use serde::Deserialize;
 use std::error::Error;
 
+/// [`Exchange`] adapter for Binance spot markets.
+///
+/// See the [module documentation](crate::web::exchanges::binance) for the
+/// endpoints used and which data is real versus synthesised.
 pub struct Binance {
     client: Client,
 }
 
 impl Binance {
+    /// Creates an adapter with its own HTTP client. Performs no network I/O.
     pub fn new() -> Self {
         Self {
             client: Client::new(),

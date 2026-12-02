@@ -1,3 +1,19 @@
+//! Deribit derivatives adapter (public API v2 over REST and JSON-RPC WebSocket).
+//!
+//! Symbols are Deribit instrument names such as `BTC-PERPETUAL`,
+//! `ETH-27JUN25` or `BTC-27JUN25-100000-C`. Every REST response is wrapped in a
+//! JSON-RPC envelope whose payload sits under `result`.
+//!
+//! | Method | Endpoint | Notes |
+//! | :--- | :--- | :--- |
+//! | `search_markets` | `GET /api/v2/public/get_instruments` | Deribit lists instruments per currency, so the currency is guessed from the query (`ETH`, `SOL`, otherwise `BTC`); active instruments whose name contains the upper-cased query are kept. |
+//! | `get_market_data` | `GET /api/v2/public/ticker` | Last price, best bid/ask and 24 h volume. |
+//! | `get_historical_candles` | `GET /api/v2/public/get_tradingview_chart_data` | The endpoint takes a time window instead of a count, so the window is `limit` interval lengths ending now. The length is only known for `1m`, `1h` and `1d`; other intervals use one hour, so for them the candle count differs from `limit`. |
+//! | `stream_prices` | `wss://www.deribit.com/ws/api/v2` | Subscribes to `ticker.<instrument>.100ms` channels; the price is `last_price`. |
+//! | `place_order` | none | Not supported; always returns `Err`. |
+//!
+//! `connect` is a no-op because every call above uses public endpoints.
+
 use super::{
     CustomerCandle, Exchange, MarketData, MarketSearchResult, OrderRequest, OrderResponse,
     PriceUpdate,
@@ -8,11 +24,16 @@ use serde::Deserialize;
 use serde_json::Value; // For generic JSON handling
 use std::error::Error;
 
+/// [`Exchange`] adapter for Deribit futures, perpetuals and options.
+///
+/// See the [module documentation](crate::web::exchanges::deribit) for the
+/// endpoints used and the symbol format.
 pub struct Deribit {
     client: Client,
 }
 
 impl Deribit {
+    /// Creates an adapter with its own HTTP client. Performs no network I/O.
     pub fn new() -> Self {
         Self {
             client: Client::new(),

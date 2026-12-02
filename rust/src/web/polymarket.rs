@@ -66,8 +66,11 @@ pub struct MarketMetadata {
 
 /**
  * Scraper for fetching and processing Polymarket data.
+ *
+ * Configure it with the builder methods (or [`PolymarketScraper::resolve_market`],
+ * which appends a market's outcome tokens), then export price history with
+ * [`WebScraper::download_csv`]. Market search does not depend on this state.
  */
-/// Scraper for fetching and processing Polymarket data.
 pub struct PolymarketScraper {
     client: Client,
     token_ids: Vec<String>,
@@ -162,7 +165,15 @@ impl PolymarketScraper {
     /**
      * Resolve a market or event by ID or slug and populate metadata.
      *
-     * @param market_id The Polymarket ID or human-readable slug.
+     * `market_id` is a Polymarket market id, event id, event slug or market
+     * slug, tried against the gamma API in that order. The outcome tokens of
+     * every resolved market are appended to this scraper's selection, and the
+     * first title seen becomes the market title.
+     *
+     * # Errors
+     *
+     * Returns [`ArenaError::InvalidOrder`] if no lookup matches or the matched
+     * event has no markets, and a network or decoding error if a request fails.
      */
     pub async fn resolve_market(&mut self, market_id: &str) -> ArenaResult<()> {
         let url = format!("https://gamma-api.polymarket.com/markets/{}", market_id);
