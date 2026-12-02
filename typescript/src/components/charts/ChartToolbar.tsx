@@ -1,18 +1,65 @@
-
+/**
+ * @module components/charts/ChartToolbar
+ * @description Floating toolbar for picking the chart style and candle
+ * timeframe of the terminal price chart.
+ */
 import { useState } from "react";
 import clsx from "clsx";
 import { ChevronDown, BarChart2, Hash, Clock } from "lucide-react";
 
+/**
+ * How the main price series is drawn.
+ * - `"Area"`: single-value area/line series.
+ * - `"Candle"`: OHLC candlesticks.
+ * - `"HeikinAshi"`: Heikin-Ashi candles. The toolbar only records the
+ *   choice; the caller must transform the OHLC data (see
+ *   `calculateHeikinAshi` in `TerminalLayout`), since `TerminalChart` draws
+ *   it with the same candlestick series as `"Candle"`.
+ */
 export type ChartType = "Area" | "Candle" | "HeikinAshi";
+/** Candle interval: one bar per minute, 5/15 minutes, 1/4 hours or 1 day. */
 export type Timeframe = "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
 
+/**
+ * Props for {@link ChartToolbar}. The toolbar is fully controlled: it keeps no
+ * selection state of its own.
+ */
 interface ChartToolbarProps {
+    /** Currently selected chart style. */
     chartType: ChartType;
+    /** Called with the new style when the user picks one. */
     setChartType: (t: ChartType) => void;
+    /** Currently selected timeframe. */
     timeframe: Timeframe;
+    /** Called with the new timeframe when the user picks one. */
     setTimeframe: (t: Timeframe) => void;
 }
 
+/**
+ * Controlled toolbar with two dropdowns: chart style (Area, Candles,
+ * Heikin Ashi) and timeframe (1m to 1D).
+ *
+ * It is absolutely positioned (top-center, `z-10`), so render it inside a
+ * `relative` container that also holds the chart.
+ *
+ * @param props - Selected values and change callbacks (see `ChartToolbarProps`).
+ *
+ * @example
+ * ```tsx
+ * const [chartType, setChartType] = useState<ChartType>("Area");
+ * const [timeframe, setTimeframe] = useState<Timeframe>("1m");
+ *
+ * <div className="relative h-96">
+ *   <ChartToolbar
+ *     chartType={chartType}
+ *     setChartType={setChartType}
+ *     timeframe={timeframe}
+ *     setTimeframe={setTimeframe}
+ *   />
+ *   <TerminalChart data={points} chartType={chartType} />
+ * </div>
+ * ```
+ */
 export function ChartToolbar({ chartType, setChartType, timeframe, setTimeframe }: ChartToolbarProps) {
     return (
         <div className="flex items-center gap-2 p-1.5 bg-slate-900/80 backdrop-blur rounded border border-slate-800 absolute top-2 left-1/2 -translate-x-1/2 z-10 shadow-lg">
@@ -45,6 +92,14 @@ export function ChartToolbar({ chartType, setChartType, timeframe, setTimeframe 
     );
 }
 
+/**
+ * Minimal dropdown used by {@link ChartToolbar}.
+ *
+ * Props (untyped): `value` (selected option value), `onChange(value)`,
+ * `options` (`{ value, label, icon? }[]`), and an optional lucide `icon`
+ * shown before the label. The menu closes 200 ms after the button loses
+ * focus, which leaves time for an option click to register.
+ */
 function Dropdown({ value, onChange, options, icon: Icon }: any) {
     const [isOpen, setIsOpen] = useState(false);
 
