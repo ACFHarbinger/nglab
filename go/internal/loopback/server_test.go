@@ -3,9 +3,13 @@ package loopback
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
+	"os"
 	"runtime"
+	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -31,9 +35,19 @@ type running struct {
 // background. Cleanup cancels it and waits for Serve to return.
 func start(t *testing.T, frames <-chan *pb.Frame, opts ...Option) *running {
 	t.Helper()
+	return startWrapped(t, nil, frames, opts...)
+}
+
+// startWrapped is start with the bound listener replaced by wrap(listener)
+// before Serve takes it over (wrap may be nil).
+func startWrapped(t *testing.T, wrap func(net.Listener) net.Listener, frames <-chan *pb.Frame, opts ...Option) *running {
+	t.Helper()
 	srv := NewServer(0, frames, opts...)
 	if err := srv.Listen(); err != nil {
 		t.Fatalf("Listen: %v", err)
+	}
+	if wrap != nil {
+		srv.ln = wrap(srv.ln)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{srv: srv, cancel: cancel, errc: make(chan error, 1)}
@@ -235,6 +249,148 @@ func TestClosedFramesChannelKeepsHeartbeating(t *testing.T) {
 	}
 }
 
+// A reader that half-closes its write side (tokio's into_split() does this when
+// the unused OwnedWriteHalf is dropped) sends a FIN, not a byte. That is
+// conformant (ADR-0013 §2: the reader MUST NOT send bytes), so the connection
+// must stay up and start with Heartbeat seq 1 like any other.
+func TestHalfClosedReaderKeepsReceiving(t *testing.T) {
+	r := start(t, nil, WithHeartbeatInterval(10*time.Millisecond))
+	conn := dial(t, r.srv.Addr())
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatalf("CloseWrite: %v", err)
+	}
+	for seq := uint64(1); seq <= 3; seq++ {
+		expectHeartbeat(t, conn, seq)
+	}
+	if got := r.srv.Stats().Connections; got != 1 {
+		t.Fatalf("Stats().Connections = %d, want 1", got)
+	}
+}
+
+// A reader that goes away for real is still noticed: the next writes fail
+// (EPIPE or a reset) and the server ends that connection on its own.
+func TestClosedReaderIsDetectedByWriter(t *testing.T) {
+	logs := newLogRecorder()
+	r := start(t, nil, WithHeartbeatInterval(10*time.Millisecond), WithLogger(slog.New(logs)))
+	conn := dial(t, r.srv.Addr())
+	expectHeartbeat(t, conn, 1)
+	_ = conn.Close()
+	logs.wait(t, logConnDropped, logConnClosed)
+}
+
+// The replacement message is logged only when the previous connection was
+// still being served, not when it had already ended on its own.
+func TestReconnectLogsReplacementOnlyForLiveConnection(t *testing.T) {
+	cases := []struct {
+		name       string
+		closeFirst bool
+		want       string
+	}{
+		{"previous connection still live", false, logReaderReplaced},
+		{"previous connection already ended", true, logReaderConnected},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := newLogRecorder()
+			r := start(t, nil, WithHeartbeatInterval(10*time.Millisecond), WithLogger(slog.New(logs)))
+			first := dial(t, r.srv.Addr())
+			expectHeartbeat(t, first, 1)
+			logs.wait(t, logReaderConnected)
+			if tc.closeFirst {
+				_ = first.Close()
+				logs.wait(t, logConnDropped, logConnClosed)
+			}
+			second := dial(t, r.srv.Addr())
+			expectHeartbeat(t, second, 1)
+			if got := logs.wait(t, logReaderConnected, logReaderReplaced); got != tc.want {
+				t.Fatalf("second connection logged %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// flakyListener fails the first fails Accept calls with err, then defers to
+// the wrapped listener.
+type flakyListener struct {
+	net.Listener
+	mu    sync.Mutex
+	fails int
+	err   error
+}
+
+func (l *flakyListener) Accept() (net.Conn, error) {
+	l.mu.Lock()
+	if l.fails > 0 {
+		l.fails--
+		l.mu.Unlock()
+		return nil, l.err
+	}
+	l.mu.Unlock()
+	return l.Listener.Accept()
+}
+
+func acceptErr(errno syscall.Errno) error {
+	return &net.OpError{Op: "accept", Net: "tcp", Err: os.NewSyscallError("accept4", errno)}
+}
+
+func TestServeRetriesTransientAcceptErrors(t *testing.T) {
+	for _, errno := range []syscall.Errno{syscall.EMFILE, syscall.ENFILE, syscall.ENOBUFS, syscall.ECONNABORTED} {
+		t.Run(errno.Error(), func(t *testing.T) {
+			logs := newLogRecorder()
+			const fails = 4 // backoff 5+10+20+40 ms
+			r := startWrapped(t, func(ln net.Listener) net.Listener {
+				return &flakyListener{Listener: ln, fails: fails, err: acceptErr(errno)}
+			}, nil, WithLogger(slog.New(logs)))
+			for range fails {
+				logs.wait(t, logAcceptRetry)
+			}
+			conn := dial(t, r.srv.Addr())
+			expectHeartbeat(t, conn, 1)
+			if err := r.shutdown(t); err != nil {
+				t.Fatalf("Serve: %v", err)
+			}
+		})
+	}
+}
+
+func TestServeReturnsPermanentAcceptError(t *testing.T) {
+	boom := errors.New("listener broken")
+	r := startWrapped(t, func(ln net.Listener) net.Listener {
+		return &flakyListener{Listener: ln, fails: 1, err: boom}
+	}, nil)
+	var err error
+	select {
+	case err = <-r.errc:
+		r.once.Do(func() { r.err = err }) // Serve's result is consumed here, not in cleanup
+	case <-time.After(ioTimeout):
+		t.Fatal("Serve did not return on a permanent Accept error")
+	}
+	if !errors.Is(err, boom) {
+		t.Fatalf("Serve: got %v, want %v", err, boom)
+	}
+	if _, err := net.DialTimeout("tcp", r.srv.Addr(), ioTimeout); err == nil {
+		t.Fatal("the listener must be closed after Serve fails")
+	}
+}
+
+func TestShutdownDuringAcceptBackoff(t *testing.T) {
+	logs := newLogRecorder()
+	r := startWrapped(t, func(ln net.Listener) net.Listener {
+		return &flakyListener{Listener: ln, fails: 1 << 30, err: acceptErr(syscall.EMFILE)}
+	}, nil, WithLogger(slog.New(logs)))
+	for range 8 { // the 8th retry message precedes a 640 ms backoff
+		logs.wait(t, logAcceptRetry)
+	}
+	began := time.Now()
+	if err := r.shutdown(t); err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	// Waiting out the backoff would take most of 640 ms.
+	if took := time.Since(began); took > 320*time.Millisecond {
+		t.Fatalf("shutdown during a 640 ms accept backoff took %v; the backoff must not delay it", took)
+	}
+}
+
 func TestEndToEndDispatcherToReader(t *testing.T) {
 	d := feeds.NewDispatcher(64)
 	// A short interval interleaves heartbeats with data frames.
@@ -370,37 +526,90 @@ func TestWriteTimeoutDropsStalledReader(t *testing.T) {
 }
 
 func TestShutdownClosesReaderWithoutLeaks(t *testing.T) {
-	base := runtime.NumGoroutine()
-
-	r := start(t, make(chan *pb.Frame))
-	conn := dial(t, r.srv.Addr())
-	expectHeartbeat(t, conn, 1)
-
-	began := time.Now()
-	if err := r.shutdown(t); err != nil {
-		t.Fatalf("Serve returned %v on cancel, want nil", err)
+	cases := []struct {
+		name      string
+		halfClose bool // the reader shut down its write side first
+	}{
+		{"reader open", false},
+		{"reader half-closed", true},
 	}
-	if took := time.Since(began); took > 2*time.Second {
-		t.Errorf("shutdown took %v; ADR-0013 allows 2 s", took)
-	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := runtime.NumGoroutine()
 
-	if err := conn.SetReadDeadline(time.Now().Add(ioTimeout)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ReadMessage(conn); err == nil {
-		t.Fatal("the reader connection must be closed on shutdown")
-	} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
-		t.Fatal("the reader connection was not closed on shutdown")
-	}
-	_ = conn.Close()
+			r := start(t, make(chan *pb.Frame))
+			conn := dial(t, r.srv.Addr())
+			if tc.halfClose {
+				if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expectHeartbeat(t, conn, 1)
 
-	deadline := time.Now().Add(ioTimeout)
-	for runtime.NumGoroutine() > base {
-		if time.Now().After(deadline) {
-			buf := make([]byte, 1<<16)
-			t.Fatalf("goroutines: %d after shutdown, %d before start\n%s",
-				runtime.NumGoroutine(), base, buf[:runtime.Stack(buf, true)])
-		}
-		time.Sleep(10 * time.Millisecond)
+			began := time.Now()
+			if err := r.shutdown(t); err != nil {
+				t.Fatalf("Serve returned %v on cancel, want nil", err)
+			}
+			if took := time.Since(began); took > 2*time.Second {
+				t.Errorf("shutdown took %v; ADR-0013 allows 2 s", took)
+			}
+
+			if err := conn.SetReadDeadline(time.Now().Add(ioTimeout)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ReadMessage(conn); err == nil {
+				t.Fatal("the reader connection must be closed on shutdown")
+			} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				t.Fatal("the reader connection was not closed on shutdown")
+			}
+			_ = conn.Close()
+
+			deadline := time.Now().Add(ioTimeout)
+			for runtime.NumGoroutine() > base {
+				if time.Now().After(deadline) {
+					buf := make([]byte, 1<<16)
+					t.Fatalf("goroutines: %d after shutdown, %d before start\n%s",
+						runtime.NumGoroutine(), base, buf[:runtime.Stack(buf, true)])
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		})
 	}
 }
+
+// logRecorder is a slog.Handler that forwards every record's message to msgs
+// (without blocking: messages beyond the buffer are lost).
+type logRecorder struct{ msgs chan string }
+
+func newLogRecorder() *logRecorder { return &logRecorder{msgs: make(chan string, 256)} }
+
+// wait consumes log messages until one of want arrives and returns it.
+func (h *logRecorder) wait(t *testing.T, want ...string) string {
+	t.Helper()
+	timeout := time.After(ioTimeout)
+	for {
+		select {
+		case msg := <-h.msgs:
+			if slices.Contains(want, msg) {
+				return msg
+			}
+		case <-timeout:
+			t.Fatalf("no log message in %q within %v", want, ioTimeout)
+			return ""
+		}
+	}
+}
+
+func (h *logRecorder) Enabled(context.Context, slog.Level) bool { return true }
+
+func (h *logRecorder) Handle(_ context.Context, rec slog.Record) error {
+	select {
+	case h.msgs <- rec.Message:
+	default:
+	}
+	return nil
+}
+
+func (h *logRecorder) WithAttrs([]slog.Attr) slog.Handler { return h }
+
+func (h *logRecorder) WithGroup(string) slog.Handler { return h }

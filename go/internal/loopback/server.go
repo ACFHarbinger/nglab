@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/ACFHarbinger/nglab/go/internal/pb"
@@ -43,6 +44,15 @@ var (
 	// ErrInvalidPort is returned by Listen and Run for a port outside
 	// 0..65535. Nothing is bound.
 	ErrInvalidPort = errors.New("loopback: port out of range")
+)
+
+// Log messages that tests (and log scrapers) match on.
+const (
+	logReaderConnected = "loopback: reader connected"
+	logReaderReplaced  = "loopback: newer reader connected; closing the previous connection"
+	logConnDropped     = "loopback: reader connection dropped"
+	logConnClosed      = "loopback: reader connection closed"
+	logAcceptRetry     = "loopback: accept failed; retrying"
 )
 
 // Option configures a Server.
@@ -118,14 +128,26 @@ type Stats struct {
 //
 // Connection policy: the newest connection wins (ADR-0013 §2). When a reader
 // connects while another is being served, the old connection is closed and the
-// new one is served. Each connection starts with Heartbeat seq 1. Bytes sent by
-// the reader are discarded; a reader that closes or half-closes its side is
-// treated as gone and its connection is closed.
+// new one is served; a newer connection is never refused. Each connection
+// starts with Heartbeat seq 1.
+//
+// The stream is one-way. Bytes sent by the reader are discarded, and an EOF
+// from the reader (it closed or half-closed its write side, as tokio's
+// TcpStream::into_split does when the write half is dropped) does not end the
+// connection: a FIN is not a byte, and the reader alone decides that a
+// connection is dead. Only a read error such as a reset ends it from the read
+// side. A reader that is really gone is noticed by the writer: the next write
+// fails with EPIPE or a reset, normally within one or two heartbeat intervals,
+// or runs into the write deadline.
 //
 // Back-pressure: the server takes a frame from the frames channel only while a
 // reader is connected, and writes it with a deadline (WithWriteTimeout). It
 // never drains the channel with no reader; the producer side bounds the queue
-// (feeds.Dispatcher keeps the newest frames and drops the oldest).
+// (feeds.Dispatcher keeps the newest frames and drops the oldest). A reader
+// that (re)connects therefore first receives the frames queued while no reader
+// was connected, up to the queue capacity. Some of them may be stale, so
+// consumers judge freshness by the timestamps in the payload (for example
+// Tick.recv_ts_nanos), not by arrival time.
 type Server struct {
 	port              int
 	host              string
@@ -218,9 +240,14 @@ func (s *Server) Listen() error {
 // Serve accepts reader connections on the listener bound by Listen and
 // streams frames to the newest one until ctx is cancelled. On cancellation it
 // closes the listener and the current connection, waits for every goroutine
-// it started, and returns nil. It returns an error if Listen has not
-// succeeded, if Serve was already called, or if Accept fails for a reason
-// other than shutdown; the listener is closed in every case.
+// it started, and returns nil.
+//
+// Transient Accept errors (out of file descriptors or kernel buffers, a
+// connection aborted before it was accepted) are logged and retried with a
+// backoff that starts at 5 ms and doubles up to 1 s, as net/http does; the
+// current reader keeps being served meanwhile. Serve returns an error if
+// Listen has not succeeded, if Serve was already called, or if Accept fails
+// permanently; the listener is closed in every case.
 func (s *Server) Serve(ctx context.Context) error {
 	s.mu.Lock()
 	ln := s.ln
@@ -248,24 +275,63 @@ func (s *Server) Serve(ctx context.Context) error {
 		}
 	}()
 
+	var retryDelay time.Duration // backoff for transient Accept errors
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil // clean shutdown
 			}
-			return fmt.Errorf("loopback: accept: %w", err)
+			if !isTransientAcceptError(err) {
+				return fmt.Errorf("loopback: accept: %w", err)
+			}
+			retryDelay = min(max(2*retryDelay, acceptRetryMin), acceptRetryMax)
+			s.log.Warn(logAcceptRetry, "err", err, "retry_in", retryDelay)
+			timer := time.NewTimer(retryDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-timer.C:
+			}
+			continue
 		}
+		retryDelay = 0
 		s.connections.Add(1)
-		if cur != nil {
-			s.log.Info("loopback: newer reader connected; closing the previous connection",
+		if cur != nil && cur.alive() {
+			s.log.Info(logReaderReplaced,
 				"old", cur.conn.RemoteAddr().String(), "new", conn.RemoteAddr().String())
-			cur.stop()
 		} else {
-			s.log.Info("loopback: reader connected", "remote", conn.RemoteAddr().String())
+			s.log.Info(logReaderConnected, "remote", conn.RemoteAddr().String())
+		}
+		if cur != nil {
+			cur.stop() // closes a live connection; reaps the goroutines of an ended one
 		}
 		cur = s.startConn(ctx, conn)
 	}
+}
+
+// Backoff bounds for transient Accept errors.
+const (
+	acceptRetryMin = 5 * time.Millisecond
+	acceptRetryMax = time.Second
+)
+
+// isTransientAcceptError reports whether an Accept error is a temporary
+// resource shortage or a connection that failed before it was accepted. Both
+// go away on their own, unlike a closed or broken listener.
+func isTransientAcceptError(err error) bool {
+	for _, errno := range []syscall.Errno{
+		syscall.EMFILE, syscall.ENFILE, // out of file descriptors
+		syscall.ENOBUFS, syscall.ENOMEM, // out of kernel memory
+		syscall.ECONNABORTED, syscall.ECONNRESET, // the peer gave up first
+		syscall.EINTR, syscall.EAGAIN,
+	} {
+		if errors.Is(err, errno) {
+			return true
+		}
+	}
+	return false
 }
 
 // Run binds with Listen and then calls Serve.
@@ -280,9 +346,14 @@ func (s *Server) Run(ctx context.Context) error {
 // serve it.
 type readerConn struct {
 	conn   net.Conn
+	ctx    context.Context // done once the connection is torn down
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
+
+// alive reports whether the connection is still being served: it has not
+// ended on its own (failed or timed-out write, read error) or been stopped.
+func (rc *readerConn) alive() bool { return rc.ctx.Err() == nil }
 
 // stop closes the connection and waits until all of its goroutines exit.
 func (rc *readerConn) stop() {
@@ -290,16 +361,19 @@ func (rc *readerConn) stop() {
 	rc.wg.Wait()
 }
 
-// startConn serves conn with three goroutines. Any of them ending cancels the
-// connection context, which closes conn and so ends the other two:
+// startConn serves conn with three goroutines. Cancelling the connection
+// context closes conn, which ends the other two:
 //   - closer: closes conn once the context is done, which unblocks a pending
 //     Read or Write immediately;
-//   - drain: discards bytes from the reader (the stream is one-way) and
-//     notices the peer closing its side;
-//   - writer: the only goroutine that writes to conn.
+//   - drain: discards bytes from the reader (the stream is one-way). A clean
+//     EOF only means that the reader shut down its write side, so drain then
+//     exits and leaves the connection alone; a read error (e.g. a reset)
+//     cancels the context;
+//   - writer: the only goroutine that writes to conn. It cancels the context
+//     when it ends, for whatever reason.
 func (s *Server) startConn(ctx context.Context, conn net.Conn) *readerConn {
 	cctx, cancel := context.WithCancel(ctx)
-	rc := &readerConn{conn: conn, cancel: cancel}
+	rc := &readerConn{conn: conn, ctx: cctx, cancel: cancel}
 	rc.wg.Add(3)
 	go func() {
 		defer rc.wg.Done()
@@ -308,18 +382,30 @@ func (s *Server) startConn(ctx context.Context, conn net.Conn) *readerConn {
 	}()
 	go func() {
 		defer rc.wg.Done()
-		defer cancel()
-		_, _ = io.Copy(io.Discard, conn)
+		// io.Copy returns nil on EOF: the reader closed or half-closed its
+		// write side. ADR-0013 §2 forbids the reader to send bytes, not to
+		// send a FIN, and lets only the reader declare a connection dead, so
+		// EOF must not close the connection (closing it here would also
+		// skip the mandatory first Heartbeat). A reader that is fully gone
+		// makes the writer's next write fail. Once the closer has closed
+		// conn the error is net.ErrClosed and this cancel is a no-op.
+		if _, err := io.Copy(io.Discard, conn); err != nil {
+			cancel()
+		}
 	}()
 	go func() {
 		defer rc.wg.Done()
-		defer cancel()
 		remote := conn.RemoteAddr().String()
-		if err := s.stream(cctx, conn); err != nil && cctx.Err() == nil {
-			s.log.Warn("loopback: reader connection dropped", "remote", remote, "err", err)
+		err := s.stream(cctx, conn)
+		failed := err != nil && cctx.Err() == nil
+		// Mark the connection ended before logging it, so that anything
+		// reacting to the log already sees alive() == false.
+		cancel()
+		if failed {
+			s.log.Warn(logConnDropped, "remote", remote, "err", err)
 			return
 		}
-		s.log.Info("loopback: reader connection closed", "remote", remote)
+		s.log.Info(logConnClosed, "remote", remote)
 	}()
 	return rc
 }
