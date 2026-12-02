@@ -20,6 +20,7 @@ mod docs     "tools/docs/justfile"
 mod bench    "tools/bench/justfile"
 mod crypto   "tools/crypto/justfile"
 mod hft      "tools/hft/justfile"
+mod schema   "tools/schema/justfile"
 
 # --- Default target ---
 
