@@ -76,10 +76,9 @@ OrderBook::OrderBook(BookConfig config)
 
 std::int64_t OrderBook::fillable(Side taker, std::int64_t limit_ticks,
                                  std::int64_t cap) const noexcept {
-    if (cap <= 0) return 0;
+    if (cap <= 0 || limit_ticks == kMinPrice) return 0;  // same contract as match()
     const Side maker = opposite(taker);
-    const std::int64_t threshold =
-        limit_ticks == kMinPrice ? kMinPrice : sign_of(maker) * limit_ticks;
+    const std::int64_t threshold = sign_of(maker) * limit_ticks;
     const detail::Ladder& lad = hot_.ladder[idx(maker)];
     std::int64_t total = 0;
     for (std::uint32_t pos = lad.size; pos != 0 && total < cap; --pos) {

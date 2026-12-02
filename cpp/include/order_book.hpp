@@ -235,7 +235,8 @@ public:
     }
 
     // Quantity a taker could fill right now at `limit_ticks`, capped at `cap`
-    // (for fill-or-kill pre-checks). Does not modify the book.
+    // (for fill-or-kill pre-checks). Does not modify the book. Returns 0 for
+    // cap <= 0 or limit == INT64_MIN, like match().
     std::int64_t fillable(Side taker, std::int64_t limit_ticks, std::int64_t cap) const noexcept;
 
     // Cancels a resting order. Returns false (and changes nothing) for an

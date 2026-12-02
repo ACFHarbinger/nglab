@@ -35,7 +35,8 @@ inline constexpr std::size_t kMetricsBlockSize = 384;
 inline constexpr std::string_view kDefaultMetricsShmName = pod::kMetricsShmDefaultName;
 
 // ---------------------------------------------------------------------------
-// Layout guards: ADR-0013 §3 table (offset, size, type of EVERY field).
+// Layout guards: ADR-0013 §3 table (type, offset, size and alignment of
+// EVERY field; each field's offset is a multiple of its alignment).
 // ---------------------------------------------------------------------------
 static_assert(std::is_trivially_copyable_v<MetricsBlockV1> &&
               std::is_standard_layout_v<MetricsBlockV1>);
@@ -45,29 +46,35 @@ static_assert(pod::kMetricsMagic == 0x5446'4842'414C'474EULL, "ASCII \"NGLABHFT\
 static_assert(pod::kMetricsLayoutVersion == 1);
 static_assert(pod::kLatencyBuckets == 32);
 
-#define NGLAB_METRICS_FIELD(field, type, offset, size)                                  \
-    static_assert(std::is_same_v<decltype(MetricsBlockV1::field), type>,                \
-                  "MetricsBlockV1::" #field " has the ADR-0013 type");                  \
-    static_assert(offsetof(MetricsBlockV1, field) == (offset),                          \
-                  "MetricsBlockV1::" #field " is at its ADR-0013 offset");              \
-    static_assert(sizeof(MetricsBlockV1::field) == (size),                              \
-                  "MetricsBlockV1::" #field " has its ADR-0013 size")
+#define NGLAB_METRICS_FIELD(field, type, offset, size, align)                              \
+    static_assert(std::is_same_v<decltype(MetricsBlockV1::field), type>,                   \
+                  "MetricsBlockV1::" #field " has the ADR-0013 type");                     \
+    static_assert(offsetof(MetricsBlockV1, field) == (offset),                             \
+                  "MetricsBlockV1::" #field " is at its ADR-0013 offset");                 \
+    static_assert(sizeof(MetricsBlockV1::field) == (size),                                 \
+                  "MetricsBlockV1::" #field " has its ADR-0013 size");                     \
+    static_assert(alignof(std::remove_all_extents_t<decltype(MetricsBlockV1::field)>) ==   \
+                      (align),                                                             \
+                  "MetricsBlockV1::" #field " has its natural alignment");                 \
+    static_assert((offset) % (align) == 0,                                                 \
+                  "MetricsBlockV1::" #field " is naturally aligned within the block")
 
-NGLAB_METRICS_FIELD(magic, std::uint64_t, 0, 8);
-NGLAB_METRICS_FIELD(layout_version, std::uint32_t, 8, 4);
-NGLAB_METRICS_FIELD(block_size, std::uint32_t, 12, 4);
-NGLAB_METRICS_FIELD(seq, std::uint64_t, 16, 8);
-NGLAB_METRICS_FIELD(ticks_processed, std::uint64_t, 24, 8);
-NGLAB_METRICS_FIELD(orders_matched, std::uint64_t, 32, 8);
-NGLAB_METRICS_FIELD(p50_latency_ns, std::uint64_t, 40, 8);
-NGLAB_METRICS_FIELD(p99_latency_ns, std::uint64_t, 48, 8);
-NGLAB_METRICS_FIELD(max_latency_ns, std::uint64_t, 56, 8);
-NGLAB_METRICS_FIELD(last_write_tsc, std::int64_t, 64, 8);
-NGLAB_METRICS_FIELD(last_write_unix_nanos, std::int64_t, 72, 8);
-NGLAB_METRICS_FIELD(best_bid, double, 80, 8);
-NGLAB_METRICS_FIELD(best_ask, double, 88, 8);
-NGLAB_METRICS_FIELD(latency_hist, std::uint64_t[32], 96, 256);
-NGLAB_METRICS_FIELD(reserved, std::uint8_t[32], 352, 32);
+//                  field                  type               offset size align
+NGLAB_METRICS_FIELD(magic,                 std::uint64_t,      0,    8,   8);
+NGLAB_METRICS_FIELD(layout_version,        std::uint32_t,      8,    4,   4);
+NGLAB_METRICS_FIELD(block_size,            std::uint32_t,     12,    4,   4);
+NGLAB_METRICS_FIELD(seq,                   std::uint64_t,     16,    8,   8);
+NGLAB_METRICS_FIELD(ticks_processed,       std::uint64_t,     24,    8,   8);
+NGLAB_METRICS_FIELD(orders_matched,        std::uint64_t,     32,    8,   8);
+NGLAB_METRICS_FIELD(p50_latency_ns,        std::uint64_t,     40,    8,   8);
+NGLAB_METRICS_FIELD(p99_latency_ns,        std::uint64_t,     48,    8,   8);
+NGLAB_METRICS_FIELD(max_latency_ns,        std::uint64_t,     56,    8,   8);
+NGLAB_METRICS_FIELD(last_write_tsc,        std::int64_t,      64,    8,   8);
+NGLAB_METRICS_FIELD(last_write_unix_nanos, std::int64_t,      72,    8,   8);
+NGLAB_METRICS_FIELD(best_bid,              double,            80,    8,   8);
+NGLAB_METRICS_FIELD(best_ask,              double,            88,    8,   8);
+NGLAB_METRICS_FIELD(latency_hist,          std::uint64_t[32], 96,  256,   8);
+NGLAB_METRICS_FIELD(reserved,              std::uint8_t[32], 352,   32,   1);
 
 #undef NGLAB_METRICS_FIELD
 

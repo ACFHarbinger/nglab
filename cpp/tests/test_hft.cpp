@@ -210,6 +210,9 @@ static void test_fillable() {
     CHECK_EQ(book.fillable(Side::Bid, 101, 5), std::int64_t{5});
     CHECK_EQ(book.fillable(Side::Bid, std::numeric_limits<std::int64_t>::max(), 100),
              std::int64_t{12});
+    CHECK_EQ(book.fillable(Side::Bid, std::numeric_limits<std::int64_t>::min(), 100),
+             std::int64_t{0});  // reserved price, as in match()
+    CHECK_EQ(book.fillable(Side::Ask, 100, 100), std::int64_t{0});  // no bids
     CHECK_EQ(book.order_count(), 3u);  // read-only
 }
 
