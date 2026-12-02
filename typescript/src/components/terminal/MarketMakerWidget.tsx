@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Shield, Play, Square, Settings2, BarChart4, TrendingUp, TrendingDown, Target } from "lucide-react";
+import { Shield, Play, Square, Settings2, BarChart4, Target } from "lucide-react";
 
 interface MarketMakerProps {
     mm_active: boolean;

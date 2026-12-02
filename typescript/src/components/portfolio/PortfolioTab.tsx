@@ -1,11 +1,7 @@
 import { useState } from "react";
 import { PortfolioAllocation } from "./PortfolioAllocation";
-import { 
-  TrendingUp, 
-  TrendingDown, 
-  ArrowUpRight, 
-  ArrowDownRight, 
-  List, 
+import {
+  List,
   History, 
   LayoutGrid,
   Download

@@ -1,15 +1,7 @@
 import { useState } from "react";
-import { Bell, X, Info, AlertTriangle, CheckCircle, Trash2 } from "lucide-react";
+import { Bell, X, Info, AlertTriangle } from "lucide-react";
 import clsx from "clsx";
 import { invoke } from "@tauri-apps/api/core";
-
-interface Alert {
-    id: String;
-    alert_type: string;
-    target: string;
-    value: number;
-    active: bool;
-}
 
 interface AlertConfigProps {
     symbol: string;

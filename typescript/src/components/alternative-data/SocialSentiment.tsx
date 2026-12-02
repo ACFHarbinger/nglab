@@ -1,9 +1,4 @@
-import { useState } from "react";
-import { 
-  TrendingUp, 
-  TrendingDown,
-  MessageSquare,
-  Twitter,
+import {
   Hash
 } from "lucide-react";
 import clsx from "clsx";

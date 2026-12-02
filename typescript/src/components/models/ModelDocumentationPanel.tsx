@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X, FileText, Cpu, Clock, HardDrive, Layers, ArrowRight, Box, AlertCircle } from "lucide-react";
-import clsx from "clsx";
 
 /**
  * @module components/models/ModelDocumentationPanel

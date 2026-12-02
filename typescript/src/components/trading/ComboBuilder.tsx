@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Plus, X, ArrowRight, Layers } from "lucide-react";
+import { Plus, X, Layers } from "lucide-react";
 import clsx from "clsx";
 
 export interface SpreadLeg {

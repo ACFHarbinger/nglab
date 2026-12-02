@@ -97,9 +97,8 @@ export function AnalyticsDashboard({ info }: AnalyticsDashboardProps) {
     );
 }
 
-function StatCard({ label, value, subValue, icon: Icon, trend, color = "emerald", inverse = false }: any) {
+function StatCard({ label, value, subValue, icon: Icon, trend, color = "emerald" }: any) {
     const isPositive = trend === "up";
-    const isNegative = trend === "down";
 
     // Determine color based on trend or fixed color
     let valColor = "text-slate-100";

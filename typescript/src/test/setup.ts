@@ -1,5 +1,17 @@
 import "@testing-library/jest-dom";
+import type { TestingLibraryMatchers } from "@testing-library/jest-dom/matchers";
 import { vi } from "vitest";
+
+// Type the jest-dom matchers (registered at runtime by the import above) on
+// vitest's `expect`. jest-dom's own `@testing-library/jest-dom/vitest` typings
+// augment `Assertion<T>` with a single type parameter, which no longer merges
+// with vitest 5's `Assertion<R, T>`; vitest's supported extension point for
+// custom matchers is the `Matchers<R, T>` interface.
+declare module "vitest" {
+    // eslint-disable-next-line @typescript-eslint/no-empty-object-type
+    interface Matchers<R extends void | Promise<void> = void | Promise<void>, T = unknown>
+        extends TestingLibraryMatchers<unknown, R> {}
+}
 import "./mocks/resizeObserver";
 import "./mocks/tauri";
 import "./mocks/dialog";

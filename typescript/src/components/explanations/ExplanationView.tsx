@@ -1,4 +1,3 @@
-import React from "react";
 import { 
   BarChart, 
   Bar, 
@@ -121,7 +120,6 @@ function AttentionHeatmap({ matrix }: { matrix: number[][] }) {
     // Simple canvas or grid rendering could work. For now, a CSS grid.
     // Limiting to max 20x20 for performance in CSS Grid
     const displaySize = Math.min(size, 20);
-    const cellSize = 300 / displaySize;
 
     return (
         <div 
