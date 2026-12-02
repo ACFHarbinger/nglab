@@ -58,7 +58,11 @@ just crypto::lint             # fails on gofmt drift, then go vet
 The full contract is [`docs/adr/0013-polyglot-ipc-contracts.md`](../docs/adr/0013-polyglot-ipc-contracts.md).
 
 - **Transport**: loopback TCP on `127.0.0.1:<port>`. The daemon is the server and the only writer;
-  the Rust hub connects and only reads. Bytes the reader sends are discarded.
+  the Rust hub connects and only reads. Bytes the reader sends are discarded. A reader may
+  shut down its write side (for example tokio `TcpStream::into_split()` and dropping the
+  `OwnedWriteHalf`): that EOF does not end the connection, because only the reader decides that
+  a connection is dead. A reader that is really gone is noticed when the next write fails (EPIPE
+  or a reset, normally within one or two heartbeats) or hits the write deadline.
 - **Framing**: a 4-byte big-endian `u32` length `L`, then `L` bytes of a serialized
   `nglab.v1.Frame` (`Tick`, `BalanceUpdate`, `Heartbeat`, `Order`, `Position`, `HftTelemetry`).
   `L` is at most 4 MiB. Writers refuse larger frames (the server drops and counts them); readers
@@ -67,9 +71,13 @@ The full contract is [`docs/adr/0013-polyglot-ipc-contracts.md`](../docs/adr/001
 - **Liveness**: the first frame of every connection is a `Heartbeat` with `seq = 1`; then one
   every second with `seq` increasing by 1, whether or not data flows. The reader treats 5 s
   without a complete frame as a dead connection.
-- **One reader at a time, newest wins**: a new connection closes the previous one. Each write has
-  a 5 s deadline; a reader that stops draining is disconnected.
+- **One reader at a time, newest wins**: a new connection closes the previous one (it is never
+  refused). Each write has a 5 s deadline; a reader that stops draining is disconnected.
+  Transient `accept` errors (`EMFILE`, `ENFILE`, `ENOBUFS`, ...) are retried with a backoff of
+  5 ms doubling up to 1 s, so they do not take the bridge down.
 - **Back-pressure**: feeds never block. `feeds.Dispatcher.Publish` drops the oldest queued frame
   when the queue is full and counts it (`Dropped()`). With no reader connected the server leaves
-  the queue alone, so a reconnecting reader gets the newest `--queue` frames.
+  the queue alone, so a reconnecting reader first gets up to `--queue` frames that were queued
+  while it was away. Some may be stale: consumers (the Rust hub) must judge freshness by the
+  payload timestamps (`Tick.recv_ts_nanos`, `ts_nanos`), not by arrival time.
 - Shared memory is not used here; that transport is reserved for the C++ HFT loop.

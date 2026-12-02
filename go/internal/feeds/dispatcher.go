@@ -38,7 +38,10 @@ func NewDispatcher(capacity int) *Dispatcher {
 //
 // The common case is a single non-blocking channel send. Only the overflow
 // path takes a mutex, which is held for a few non-blocking channel operations
-// and never across I/O.
+// and never across I/O. That mutex is contention only: whoever holds it never
+// waits for the consumer, so Publish never waits for the consumer either.
+// Under sustained overflow from many publishers they take turns on it, each
+// for a few channel operations; that serializes them but cannot stall them.
 func (d *Dispatcher) Publish(f *pb.Frame) {
 	if f == nil {
 		return

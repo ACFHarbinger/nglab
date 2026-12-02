@@ -47,8 +47,9 @@ const (
 	daemonName = "crypto-daemon"
 
 	// defaultQueue is the outbound frame queue capacity: enough for bursts
-	// from many feeds while a reader reconnects, small enough that the
-	// frames it holds stay fresh.
+	// from many feeds while a reader reconnects. Frames queued while no
+	// reader is connected can be stale by the time a reader gets them, so
+	// the reader judges freshness by the payload timestamps.
 	defaultQueue = 4096
 )
 
