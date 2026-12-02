@@ -27,10 +27,12 @@ const mockChart = {
 export const createChart = vi.fn(() => mockChart);
 export const LineSeries = "LineSeries";
 export const AreaSeries = "AreaSeries";
+export const CandlestickSeries = "CandlestickSeries";
 
 vi.mock("lightweight-charts", () => ({
     createChart,
     LineSeries,
     AreaSeries,
+    CandlestickSeries,
     ColorType: { Solid: 1 },
 }));
