@@ -37,7 +37,15 @@ describe("PriceChart", () => {
             orderbook: {} as any,
             risk_score: 10,
             current_drawdown: 0.05,
-            current_var: 0.02
+            current_var: 0.02,
+            algo_orders: [],
+            position: 0,
+            mm_active: false,
+            mm_realized_pnl: 0,
+            pnl: 0,
+            return_pct: 0,
+            max_drawdown: 0.05,
+            volatility: 0
         }];
 
         rerender(<PriceChart data={updateData} />);

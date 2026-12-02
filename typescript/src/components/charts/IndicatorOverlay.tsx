@@ -1,6 +1,5 @@
 
 import { useState } from "react";
-import clsx from "clsx";
 import { Settings, X, Plus } from "lucide-react";
 
 export type IndicatorType = "SMA" | "EMA" | "BollingerBands" | "RSI";
@@ -31,7 +30,6 @@ export function IndicatorOverlay({
     activeIndicators,
     onAddIndicator,
     onRemoveIndicator,
-    onUpdateIndicator,
 }: IndicatorOverlayProps) {
     const [isOpen, setIsOpen] = useState(false);
 

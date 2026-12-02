@@ -1,4 +1,3 @@
-import { useMemo } from "react";
 import { Activity, Play, CheckCircle, BarChart3 } from "lucide-react";
 
 interface AlgoOrderProps {

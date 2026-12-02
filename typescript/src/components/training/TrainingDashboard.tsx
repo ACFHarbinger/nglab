@@ -1,14 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
     Activity,
-    Cpu,
     Database,
     Play,
-    Square,
     RefreshCcw,
-    Trash2,
-    ChevronRight,
-    ChevronDown,
     BarChart2,
     Clock,
     Settings
@@ -71,9 +66,9 @@ const mockMetrics = Array.from({ length: 50 }, (_, i) => ({
 }));
 
 export function TrainingDashboard() {
-    const [jobs, setJobs] = useState<TrainingJob[]>(mockJobs);
+    const [jobs] = useState<TrainingJob[]>(mockJobs);
     const [selectedJobId, setSelectedJobId] = useState<string>("job-001");
-    const [logs, setLogs] = useState<string[]>([
+    const [logs] = useState<string[]>([
         "[01:00:05] Initializing engine with CUDA 12.1...",
         "[01:00:10] Loading dataset: BTC-USD-1m-2025.parquet",
         "[01:00:15] Model architecture: Transformer (12 layers, 512 hidden)",

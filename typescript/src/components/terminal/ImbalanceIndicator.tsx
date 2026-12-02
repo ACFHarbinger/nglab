@@ -1,6 +1,4 @@
 
-import clsx from "clsx";
-
 interface ImbalanceIndicatorProps {
     bidVolume: number;
     askVolume: number;

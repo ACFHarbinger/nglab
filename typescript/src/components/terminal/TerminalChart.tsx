@@ -7,8 +7,6 @@ import {
   CandlestickSeries,
   LineSeries,
   Time,
-  CandlestickData,
-  WhitespaceData,
 } from "lightweight-charts";
 import { useEffect, useRef } from "react";
 import { IndicatorConfig } from "../charts/IndicatorOverlay";

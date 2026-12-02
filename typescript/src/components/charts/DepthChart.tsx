@@ -13,7 +13,7 @@ interface DepthChartProps {
     height?: number;
 }
 
-export function DepthChart({ bids, asks, maxVolume, height = 100 }: DepthChartProps) {
+export function DepthChart({ bids, asks, height = 100 }: DepthChartProps) {
     // We need to construct the points for the SVG areas
     // Bids: Sorted Descending Price (High to Low). Chart usually goes Left (Low) to Right (High).
     // Standard Depth Chart: X-axis is Price, Y-axis is Cumulative Volume.
@@ -22,8 +22,6 @@ export function DepthChart({ bids, asks, maxVolume, height = 100 }: DepthChartPr
 
     const data = useMemo(() => {
         // Cumulative Sums
-        const bidCurves: { price: number; vol: number }[] = [];
-        let bidAcc = 0;
         // Bids come sorted High to Low (Best Bid first).
         // For depth chart (Left side is Bid), we want prices increasing left to right?
         // Actually, usually Depth Chart is:

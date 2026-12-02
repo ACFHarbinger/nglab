@@ -1,9 +1,7 @@
 import { useState, useEffect } from "react";
 import { 
   Calendar,
-  Clock,
-  AlertTriangle,
-  ChevronRight
+  Clock
 } from "lucide-react";
 import clsx from "clsx";
 

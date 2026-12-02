@@ -2,10 +2,9 @@
 import { useState } from "react";
 import Highcharts from "highcharts";
 import HighchartsReact from "highcharts-react-official";
-import clsx from "clsx";
 
 export function PortfolioAllocation() {
-    const [allocation, setAllocation] = useState([
+    const [allocation] = useState([
         { name: "BTC", y: 45, color: "#f7931a" },
         { name: "ETH", y: 30, color: "#627eea" },
         { name: "SOL", y: 15, color: "#14F195" },

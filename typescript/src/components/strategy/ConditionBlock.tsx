@@ -1,6 +1,5 @@
 
-import { useState } from "react";
-import { Copy, Trash, X } from "lucide-react";
+import { Trash } from "lucide-react";
 
 export interface Condition {
     id: string;
