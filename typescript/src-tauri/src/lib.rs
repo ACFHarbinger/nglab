@@ -9,6 +9,7 @@ pub mod commands;
 pub mod state;
 
 use crate::commands::auth::AuthState;
+use crate::commands::hub::HubState;
 use crate::commands::vault::VaultState;
 use crate::state::ArenaState;
 use nglab::simulation::gym::TradingEnv;
@@ -42,6 +43,7 @@ pub fn run() {
     tauri::Builder::default()
         .manage(state)
         .manage(AuthState::default())
+        .manage(HubState::default())
         .manage(VaultState::default())
         .manage(commands::notifications::AlertState::default())
         .manage(state::PaperState {
@@ -118,6 +120,9 @@ pub fn run() {
             commands::health::get_system_info,
             commands::health::set_debug_mode,
             commands::health::get_memory_usage,
+            commands::hub::hub_start,
+            commands::hub::hub_stop,
+            commands::hub::hub_status,
             commands::exchanges::list_exchanges,
             commands::exchanges::get_active_exchange,
             commands::exchanges::set_active_exchange,
@@ -136,6 +141,11 @@ pub fn run() {
                     if let Ok(mut running) = app_handle.state::<ArenaState>().running.lock() {
                         *running = false;
                     }
+                }
+                tauri::RunEvent::Exit => {
+                    // SIGTERM the supervised daemons instead of orphaning them.
+                    let hub = app_handle.state::<HubState>();
+                    tauri::async_runtime::block_on(hub.shutdown());
                 }
                 _ => {}
             }
