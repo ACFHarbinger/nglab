@@ -170,6 +170,10 @@ func TestEncodeDecodeFrameRoundTrip(t *testing.T) {
 			if !bytes.Equal(wire, append(prefix(uint32(len(body))), body...)) {
 				t.Fatalf("wire bytes are not prefix(len) + proto.Marshal(frame)")
 			}
+			if cap(wire) != len(wire) {
+				t.Fatalf("EncodeFrame allocated %d bytes for a %d-byte frame; want one exact allocation",
+					cap(wire), len(wire))
+			}
 
 			// Trailing bytes belong to the next frame and must not be consumed.
 			got, n, err := DecodeFrame(append(bytes.Clone(wire), 0xEE, 0xEE))
@@ -198,6 +202,34 @@ func TestEncodeDecodeFrameRoundTrip(t *testing.T) {
 				t.Fatalf("ReadMessage mismatch:\n got  %v\n want %v", back, f)
 			}
 		})
+	}
+}
+
+// EncodeFrame marshals with cached sizes. A frame that is changed between two
+// encodes (the normal reuse pattern, not a concurrent change) must not be
+// encoded with the sizes cached by the first call.
+func TestEncodeFrameAfterModification(t *testing.T) {
+	tk := &pb.Tick{Symbol: "BTC", Venue: "binance", Seq: 1}
+	f := &pb.Frame{Payload: &pb.Frame_Tick{Tick: tk}}
+	edits := []func(){
+		func() { tk.Symbol = strings.Repeat("ETH-USDT", 40) }, // nested message grows past 127 bytes
+		func() { tk.Venue = "" },                              // and shrinks
+		func() { tk.Seq = 1 << 62 },
+		func() { f.Payload = &pb.Frame_Heartbeat{Heartbeat: &pb.Heartbeat{Daemon: "d", Seq: 3}} },
+	}
+	for i, edit := range edits {
+		if _, err := EncodeFrame(f); err != nil {
+			t.Fatalf("edit %d: EncodeFrame before: %v", i, err)
+		}
+		edit()
+		wire, err := EncodeFrame(f)
+		if err != nil {
+			t.Fatalf("edit %d: EncodeFrame after: %v", i, err)
+		}
+		got, n, err := DecodeFrame(wire)
+		if err != nil || n != len(wire) || !proto.Equal(got, f) {
+			t.Fatalf("edit %d: decoded %v (n=%d of %d, err %v), want %v", i, got, n, len(wire), err, f)
+		}
 	}
 }
 

@@ -79,21 +79,32 @@ func ReadFrame(r io.Reader) ([]byte, error) {
 // when the body would exceed MaxFrameLen, and ErrInvalidFrame for a nil frame
 // or a frame protobuf refuses to marshal. A frame with no payload set encodes
 // fine; readers drop it (ADR-0013 §2).
+//
+// The result is allocated once, at its exact size: the body is sized first
+// and then marshaled with the sizes that pass cached. Like every protobuf
+// marshal, f must not be modified while EncodeFrame runs.
 func EncodeFrame(f *pb.Frame) ([]byte, error) {
 	if f == nil {
 		return nil, fmt.Errorf("%w: nil frame", ErrInvalidFrame)
 	}
-	if size := proto.Size(f); size > MaxFrameLen {
+	size := proto.Size(f) // also refreshes the size caches used below
+	if size > MaxFrameLen {
 		return nil, fmt.Errorf("%w: %d bytes", ErrFrameTooLarge, size)
 	}
-	buf, err := proto.MarshalOptions{}.MarshalAppend(make([]byte, FrameLenPrefix), f)
+	buf := make([]byte, FrameLenPrefix, FrameLenPrefix+size)
+	buf, err := proto.MarshalOptions{UseCachedSize: true}.MarshalAppend(buf, f)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidFrame, err)
 	}
+	// The two checks below can only fail if f was modified concurrently
+	// after proto.Size; the bytes may then be inconsistent, so drop them.
 	n := len(buf) - FrameLenPrefix
 	if n > MaxFrameLen {
-		// Only possible if f was mutated concurrently after proto.Size.
 		return nil, fmt.Errorf("%w: %d bytes", ErrFrameTooLarge, n)
+	}
+	if n != size {
+		return nil, fmt.Errorf("%w: body is %d bytes but was sized as %d (frame modified while encoding)",
+			ErrInvalidFrame, n, size)
 	}
 	binary.BigEndian.PutUint32(buf[:FrameLenPrefix], uint32(n))
 	return buf, nil
