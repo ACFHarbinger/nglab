@@ -431,8 +431,10 @@ mod sys {
         name: &str,
         c_name: &CStr,
     ) -> Result<(NonNull<u8>, (u64, u64)), ShmError> {
+        // POSIX sets FD_CLOEXEC on descriptors from shm_open, so no O_CLOEXEC
+        // (which not every platform accepts here).
         // SAFETY: `c_name` is a valid NUL-terminated string.
-        let raw = unsafe { libc::shm_open(c_name.as_ptr(), libc::O_RDONLY | libc::O_CLOEXEC, 0) };
+        let raw = unsafe { libc::shm_open(c_name.as_ptr(), libc::O_RDONLY, 0) };
         if raw < 0 {
             let err = io::Error::last_os_error();
             if err.kind() == io::ErrorKind::NotFound {
