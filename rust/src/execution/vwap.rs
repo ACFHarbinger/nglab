@@ -1,5 +1,42 @@
 /*!
  * Volume-Weighted Average Price (VWAP) execution algorithm.
+ *
+ * VWAP splits a parent order across a fixed window of steps in proportion to
+ * an expected (historical) volume profile. Trading more when the market is
+ * expected to be busy keeps the order's share of each step's volume roughly
+ * constant, so the average fill price tracks the market's VWAP benchmark.
+ *
+ * # Algorithm
+ *
+ * With profile weights `w[0..D)` for a window of `D` steps, on step
+ * `i = current_step - start_step`:
+ *
+ * ```text
+ * target = total_quantity * w[i] / sum(w)
+ * slice  = clamp(target, 0, total_quantity - executed_quantity)
+ * ```
+ *
+ * The slice is sent to the book as a market order. When no profile is given
+ * the weights default to a flat profile of `duration` ones, which makes VWAP
+ * behave like an un-jittered TWAP.
+ *
+ * # Known limitations
+ *
+ * - Each slice is a fixed fraction of the *total* quantity, so a slice that
+ *   under-fills on a thin book is not rescheduled onto later steps. The order
+ *   can reach `end_step` with quantity still unexecuted.
+ * - Steps whose index falls past the end of a profile shorter than the
+ *   window send nothing.
+ * - An all-zero profile makes the target `0/0 = NaN`, and `f64::min` in the
+ *   clamp then resolves it to the whole remaining quantity in one slice.
+ *
+ * # Complexity
+ *
+ * - Each step re-sums the profile, so scheduling is O(D) per step and O(D^2)
+ *   over the life of the order. Memory is O(D) for the stored profile.
+ * - Each step also costs one `OrderBook::submit_market_order` call, which is
+ *   O(L log L + F) for L resting price levels on the opposite side and F
+ *   fills.
  */
 
 use crate::simulation::orderbook::{OrderBook, Side, Trade};
@@ -20,12 +57,18 @@ pub struct VwapState {
     pub end_step: u64,
     /// Side of the market (Bid/Ask).
     pub side: Side,
-    /// Historical or expected volume profile (normalized).
+    /// Historical or expected volume profile: one relative weight per step
+    /// of the window. Weights are normalized by their sum at each step, so
+    /// they do not need to add up to 1.
     pub volume_profile: Vec<f64>,
 }
 
 impl VwapState {
     /// Create a new VWAP execution state.
+    ///
+    /// `profile` holds one relative volume weight per step of the window; it
+    /// does not need to be normalized. `None` selects a flat profile of
+    /// `duration` equal weights.
     pub fn new(
         quantity: f64,
         side: Side,
