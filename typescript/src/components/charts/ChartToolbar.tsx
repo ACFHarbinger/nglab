@@ -18,7 +18,7 @@ export function ChartToolbar({ chartType, setChartType, timeframe, setTimeframe 
         <div className="flex items-center gap-2 p-1.5 bg-slate-900/80 backdrop-blur rounded border border-slate-800 absolute top-2 left-1/2 -translate-x-1/2 z-10 shadow-lg">
             <Dropdown
                 value={chartType}
-                onChange={(v) => setChartType(v as ChartType)}
+                onChange={(v: string) => setChartType(v as ChartType)}
                 options={[
                     { value: "Area", label: "Area", icon: BarChart2 },
                     { value: "Candle", label: "Candles", icon: BarChart2 },
@@ -30,7 +30,7 @@ export function ChartToolbar({ chartType, setChartType, timeframe, setTimeframe 
 
             <Dropdown
                 value={timeframe}
-                onChange={(v) => setTimeframe(v as Timeframe)}
+                onChange={(v: string) => setTimeframe(v as Timeframe)}
                 options={[
                     { value: "1m", label: "1m" },
                     { value: "5m", label: "5m" },

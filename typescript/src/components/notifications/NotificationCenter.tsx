@@ -3,11 +3,6 @@ import {
     Bell,
     X,
     Trash2,
-    Settings,
-    Clock,
-    AlertCircle,
-    CheckCircle2,
-    Info,
     Layers,
     Search
 } from "lucide-react";
@@ -38,7 +33,6 @@ export function NotificationCenter({ onClose }: NotificationCenterProps) {
     const [view, setView] = useState<"Alerts" | "Notifications">("Alerts");
     const [alerts, setAlerts] = useState<Alert[]>([]);
     const [notifications, setNotifications] = useState<Notification[]>([]);
-    const [loading, setLoading] = useState(false);
 
     const fetchAlerts = async () => {
         try {

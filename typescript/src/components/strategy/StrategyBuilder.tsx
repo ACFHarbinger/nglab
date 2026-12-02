@@ -1,16 +1,9 @@
 
 import { useState } from "react";
-import { Plus, Play, Save, Code } from "lucide-react";
+import { Plus, Save, Code } from "lucide-react";
 import { nanoid } from "nanoid";
 import { ConditionBlock, Condition } from "./ConditionBlock";
 import { ActionBlock, StrategyAction } from "./ActionBlock";
-
-interface Strategy {
-    id: string;
-    name: string;
-    conditions: Condition[];
-    actions: StrategyAction[];
-}
 
 export function StrategyBuilder() {
     const [name, setName] = useState("New Strategy");

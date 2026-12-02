@@ -34,7 +34,6 @@ import {
   Search,
   Star,
   Users,
-  ShoppingCart,
   LogIn,
   User,
   GraduationCap,

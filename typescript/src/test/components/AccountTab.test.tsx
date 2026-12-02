@@ -1,6 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { AccountTab } from "../../components/AccountTab";
+import { StreamingProvider } from "../../context/StreamingContext";
 import { invoke } from "@tauri-apps/api/core";
 
 const mockInvoke = invoke as unknown as ReturnType<typeof vi.fn>;
@@ -13,7 +14,7 @@ describe("AccountTab", () => {
     it("should show vault locked message initially if vault is locked", async () => {
         mockInvoke.mockResolvedValueOnce(false); // is_vault_unlocked
 
-        render(<AccountTab />);
+        render(<AccountTab />, { wrapper: StreamingProvider });
 
         await waitFor(() => {
             expect(screen.getByText("Vault Locked")).toBeInTheDocument();
@@ -32,7 +33,7 @@ describe("AccountTab", () => {
             return Promise.resolve(null);
         });
 
-        render(<AccountTab />);
+        render(<AccountTab />, { wrapper: StreamingProvider });
 
         await waitFor(() => {
             expect(screen.getByText("Account Settings")).toBeInTheDocument();
@@ -50,7 +51,7 @@ describe("AccountTab", () => {
             return Promise.resolve(null);
         });
 
-        render(<AccountTab />);
+        render(<AccountTab />, { wrapper: StreamingProvider });
 
         // Wait for unlock
         await waitFor(() => screen.getByText("Account Settings"));
@@ -90,7 +91,7 @@ describe("AccountTab", () => {
             return Promise.resolve(null);
         });
 
-        render(<AccountTab />);
+        render(<AccountTab />, { wrapper: StreamingProvider });
 
         await waitFor(() => screen.getByText("Polymarket"));
 
