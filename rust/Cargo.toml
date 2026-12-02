@@ -91,6 +91,7 @@ protox = "0.10"
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }
 tempfile = "3.10"
+proptest = "1"
 
 [[bench]]
 name = "arena_bench"
