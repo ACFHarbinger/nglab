@@ -36,7 +36,7 @@ jobs:
       - name: Prepare Image Name
         id: prep
         run: |
-          echo "image_name=$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+          echo "image_name=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
 
       - name: Free Disk Space
         run: |
@@ -81,10 +81,10 @@ jobs:
       - name: Deploy with Helm
         run: |
           # Ensure we use lowercase here as well
-          IMAGE_NAME_LC=$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')
+          IMAGE_NAME_LC=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
           helm upgrade --install nglab-prod ./infrastructure/global/helm/nglab \
             --namespace nglab-prod --create-namespace \
-            --set image.repository=${{ env.REGISTRY }}/$IMAGE_NAME_LC \
+            --set "image.repository=${{ env.REGISTRY }}/$IMAGE_NAME_LC" \
             --set image.tag=latest \
             --values ./infrastructure/global/helm/nglab/values.yaml \
             --wait --timeout=10m

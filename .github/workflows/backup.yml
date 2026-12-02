@@ -48,9 +48,9 @@ jobs:
           S3_BACKUP_BUCKET: ${{ secrets.S3_BACKUP_BUCKET }}
         run: |
           # Delete backups older than 90 days
-          aws s3 ls s3://${S3_BACKUP_BUCKET}/backups/ | \
+          aws s3 ls "s3://${S3_BACKUP_BUCKET}/backups/" | \
             awk '{print $4}' | \
-            while read file; do
+            while read -r file; do
               aws s3 rm "s3://${S3_BACKUP_BUCKET}/backups/${file}" \
                 --recursive \
                 --exclude "*" \
