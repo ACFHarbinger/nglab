@@ -69,11 +69,19 @@ sysinfo = "0.39"
 async-trait = "0.1.89"
 uuid = { version = "1.20.0", features = ["v4", "serde"] }
 
+# Protobuf runtime for the generated nglab.v1 types (`nglab::pb`, see build.rs)
+prost = "0.14"
+
 [features]
 extension-module = ["pyo3/extension-module"]
 python = ["dep:pyo3", "dep:numpy"]
 tui = ["dep:ratatui", "dep:crossterm", "dep:color-eyre", "logging"]
 logging = ["dep:rerun"]
+
+# Compile proto/nglab/v1/*.proto at build time with pure Rust (no system protoc)
+[build-dependencies]
+prost-build = "0.14"
+protox = "0.10"
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }

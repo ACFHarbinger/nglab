@@ -1,0 +1,52 @@
+// NGLab universal schema: daemon liveness and HFT telemetry.
+//
+// Evolution is additive-only within nglab.v1 (see proto/README.md).
+syntax = "proto3";
+
+package nglab.v1;
+
+option go_package = "github.com/ACFHarbinger/nglab/go/internal/pb;pb";
+
+// Liveness beacon. On the Go loopback bridge the daemon sends one as the very
+// first frame of every connection and then one every second
+// (docs/adr/0013-polyglot-ipc-contracts.md).
+message Heartbeat {
+  // Daemon name, e.g. "crypto-daemon" or "hft_daemon".
+  string daemon = 1;
+  // Daemon build version (semver, e.g. "0.1.0").
+  string version = 2;
+  // Starts at 1 for the first heartbeat of a connection and increases by 1.
+  uint64 seq = 3;
+  // Send time, nanoseconds since the Unix epoch (UTC).
+  int64 ts_nanos = 4;
+}
+
+// One stable snapshot of the C++ HFT shared-memory MetricsBlock v1 payload.
+// The Rust hub fills it from a seqlock-consistent read of the segment; field
+// semantics are exactly those of the block (docs/adr/0013-polyglot-ipc-contracts.md).
+message HftTelemetry {
+  // Seqlock counter of the snapshot that was read (always even).
+  uint64 seq = 1;
+  // Ticks processed since the daemon started.
+  uint64 ticks_processed = 2;
+  // Orders matched since the daemon started.
+  uint64 orders_matched = 3;
+  // Median tick-to-decision latency, nanoseconds.
+  uint64 p50_latency_ns = 4;
+  // 99th percentile tick-to-decision latency, nanoseconds.
+  uint64 p99_latency_ns = 5;
+  // Maximum tick-to-decision latency observed, nanoseconds.
+  uint64 max_latency_ns = 6;
+  // Raw TSC value at the last publish (comparable only on the same host and boot).
+  int64 last_write_tsc = 7;
+  // Wall-clock time of the last publish, nanoseconds since the Unix epoch (UTC).
+  int64 last_write_unix_nanos = 8;
+  // Best bid of the engine's book at the last publish.
+  double best_bid = 9;
+  // Best ask of the engine's book at the last publish.
+  double best_ask = 10;
+  // Latency histogram, exactly 32 buckets. Bucket i counts latencies in
+  // [2^i, 2^(i+1)) ns; bucket 0 also counts 0 ns; bucket 31 also counts
+  // everything >= 2^32 ns.
+  repeated uint64 latency_hist = 11;
+}

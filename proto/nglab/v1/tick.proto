@@ -1,0 +1,38 @@
+// NGLab universal schema: market data ticks.
+//
+// Evolution is additive-only within nglab.v1 (see proto/README.md).
+// The C++ hot path mirrors Tick as `nglab::pod::TickPod` in
+// cpp/include/nglab_pod.hpp (mapping: docs/adr/0013-polyglot-ipc-contracts.md).
+syntax = "proto3";
+
+package nglab.v1;
+
+option go_package = "github.com/ACFHarbinger/nglab/go/internal/pb;pb";
+
+// Top-of-book quote plus last trade for one instrument on one venue.
+// A field that the venue did not report in this update is 0.
+message Tick {
+  // Instrument, canonical upper-case BASE-QUOTE form (e.g. "BTC-USDT"), at most 24 bytes.
+  string symbol = 1;
+  // Lower-case venue identifier (e.g. "binance"), at most 16 bytes.
+  string venue = 2;
+  // Best bid price.
+  double bid = 3;
+  // Best ask price.
+  double ask = 4;
+  // Quantity resting at the best bid, base units.
+  double bid_size = 5;
+  // Quantity resting at the best ask, base units.
+  double ask_size = 6;
+  // Last traded price.
+  double last = 7;
+  // Last traded quantity, base units.
+  double last_size = 8;
+  // Venue event time, nanoseconds since the Unix epoch (UTC). 0 if the venue gives none.
+  int64 exchange_ts_nanos = 9;
+  // Local receive time in the producing daemon, nanoseconds since the Unix epoch (UTC).
+  int64 recv_ts_nanos = 10;
+  // Strictly increasing per (venue, symbol): the venue's update id when it has
+  // one, otherwise a local counter starting at 1. A gap means dropped updates.
+  uint64 seq = 11;
+}

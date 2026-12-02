@@ -1,0 +1,39 @@
+// NGLab universal schema: the IPC envelope.
+//
+// Every message on the Go -> Rust loopback bridge is one Frame, written as a
+// 4-byte big-endian u32 length followed by the serialized Frame (max 4 MiB).
+// See docs/adr/0013-polyglot-ipc-contracts.md.
+//
+// Evolution is additive-only within nglab.v1 (see proto/README.md): new
+// payload kinds get new field numbers; consumers must ignore (and count) a
+// Frame whose payload case they do not know instead of failing.
+syntax = "proto3";
+
+package nglab.v1;
+
+import "nglab/v1/order.proto";
+import "nglab/v1/position.proto";
+import "nglab/v1/telemetry.proto";
+import "nglab/v1/tick.proto";
+
+option go_package = "github.com/ACFHarbinger/nglab/go/internal/pb;pb";
+
+// Envelope carrying exactly one payload. A Frame with no payload set is
+// invalid and must be dropped by the reader.
+message Frame {
+  // The single payload of this frame.
+  oneof payload {
+    // Market data update.
+    Tick tick = 1;
+    // Account balance snapshot.
+    BalanceUpdate balance_update = 2;
+    // Liveness beacon.
+    Heartbeat heartbeat = 3;
+    // Order snapshot.
+    Order order = 4;
+    // Position snapshot.
+    Position position = 5;
+    // HFT engine telemetry snapshot.
+    HftTelemetry hft_telemetry = 6;
+  }
+}
