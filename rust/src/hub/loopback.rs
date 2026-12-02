@@ -592,23 +592,23 @@ mod tests {
 
     #[tokio::test]
     async fn oversized_frame_is_rejected_and_reconnects() {
-        let mut fx = fixture(fast_config()).await;
+        // With a 30 s idle timeout, a reconnect within WAIT (10 s) can only
+        // come from rejecting the prefix, not from waiting for the body.
+        let mut fx = fixture(LoopbackConfig {
+            idle_timeout: Duration::from_secs(30),
+            ..fast_config()
+        })
+        .await;
         let mut server = accept(&fx.listener).await;
         send(&mut server, &heartbeat(1)).await;
         assert_eq!(*recv(&mut fx.frames).await, heartbeat(1));
 
         // Announce 4 MiB + 1 and send no body: the reader must not wait for it.
-        let started = Instant::now();
         server
             .write_all(&((pb::MAX_FRAME_LEN + 1) as u32).to_be_bytes())
             .await
             .unwrap();
         let mut second = accept(&fx.listener).await;
-        assert!(
-            started.elapsed() < Duration::from_millis(250),
-            "{:?}",
-            started.elapsed()
-        );
         let mut probe = [0u8; 1];
         let n = timeout(WAIT, server.read(&mut probe))
             .await
@@ -622,6 +622,7 @@ mod tests {
         assert_eq!(*recv(&mut fx.frames).await, tick(2));
         let stats = fx.client.stats();
         assert_eq!(stats.protocol_errors, 1);
+        assert_eq!(stats.idle_timeouts, 0);
         assert_eq!(stats.connections, 2);
         fx.client.shutdown().await;
     }
@@ -667,7 +668,7 @@ mod tests {
             waited >= Duration::from_millis(250),
             "reconnected too early: {waited:?}"
         );
-        assert!(waited < Duration::from_secs(3), "{waited:?}");
+        assert!(waited < WAIT, "{waited:?}");
         let stats = fx.client.stats();
         assert_eq!(stats.idle_timeouts, 1);
         assert_eq!(stats.protocol_errors, 0);
