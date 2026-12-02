@@ -49,9 +49,10 @@ import { TrainingDashboard } from "../training/TrainingDashboard";
 import { usePaperTrading } from "../../hooks/usePaperTrading";
 import { PaperTradingDashboard } from "./PaperTradingDashboard";
 import { SettingsView } from "../settings/SettingsView";
+import { ScenarioBuilder } from "../scenarios/ScenarioBuilder";
 import { toHeikinAshi } from "../../utils/heikinAshi";
 
-type Tab = "Trading" | "Analytics" | "Strategy" | "Backtest" | "Portfolio" | "Training" | "Paper" | "Settings";
+type Tab = "Trading" | "Analytics" | "Strategy" | "Backtest" | "Portfolio" | "Scenarios" | "Training" | "Paper" | "Settings";
 
 // Mock Data Generators
 const generateMockMarkets = () => [
@@ -625,6 +626,7 @@ export function TerminalLayout({
           <TabButton active={activeTab === "Strategy"} onClick={() => setActiveTab("Strategy")} label="Strategy" />
           <TabButton active={activeTab === "Backtest"} onClick={() => setActiveTab("Backtest")} label="Backtest" />
           <TabButton active={activeTab === "Portfolio"} onClick={() => setActiveTab("Portfolio")} label="Portfolio" />
+          <TabButton active={activeTab === "Scenarios"} onClick={() => setActiveTab("Scenarios")} label="Scenarios" />
           <TabButton active={activeTab === "Training"} onClick={() => setActiveTab("Training")} label="Training Pipeline" />
           <TabButton active={activeTab === "Paper"} onClick={() => setActiveTab("Paper")} label="Paper Trading" />
           <TabButton active={activeTab === "Settings"} onClick={() => setActiveTab("Settings")} label="Settings" />
@@ -676,6 +678,12 @@ export function TerminalLayout({
           {activeTab === "Portfolio" && (
             <div className="absolute inset-0 z-20 w-full h-full bg-slate-950">
               <PortfolioAllocation />
+            </div>
+          )}
+
+          {activeTab === "Scenarios" && (
+            <div className="absolute inset-0 z-20 w-full h-full bg-slate-950 overflow-y-auto p-4">
+              <ScenarioBuilder />
             </div>
           )}
 

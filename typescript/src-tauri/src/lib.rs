@@ -75,6 +75,7 @@ pub fn run() {
             commands::pricing::pricing_black_scholes,
             commands::pricing::pricing_credit_risk,
             commands::pricing::pricing_rough_heston,
+            commands::scenarios::run_scenario,
             commands::moon::run_arima,
             commands::moon::run_garch,
             commands::moon::run_holt_winters,
