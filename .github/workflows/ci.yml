@@ -157,6 +157,8 @@ jobs:
   # sets `#![warn(missing_docs)]`; an in-source lint level overrides a
   # command-line `-D missing_docs`, so the gate counts the lint's diagnostics
   # instead (which also keeps build scripts out of scope).
+  # Only the default feature set is checked: public items behind the
+  # `python`, `tui` and `logging` features are not gated.
   rust-missing-docs:
     name: Rust missing_docs gate
     runs-on: ubuntu-latest
@@ -310,13 +312,21 @@ jobs:
       - uses: actions/checkout@v7
 
       # -march=native is disabled so the build does not depend on the runner CPU.
+      # The micro-benchmarks are compile-checked as soon as their source exists:
+      # NGLAB_BUILD_BENCH references cpp/tests/bench_hft.cpp, which is not in
+      # the tree yet, and CMake refuses to configure a target without sources.
       - name: Configure
-        run: >-
-          cmake -S cpp -B build/cpp
-          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
-          -DNGLAB_BUILD_TESTS=ON
-          -DNGLAB_NATIVE_ARCH=OFF
-          "-DCMAKE_CXX_FLAGS=-Wall -Wextra"
+        env:
+          BUILD_TYPE: ${{ matrix.build_type }}
+        run: |
+          bench=OFF
+          if [ -f cpp/tests/bench_hft.cpp ]; then bench=ON; fi
+          cmake -S cpp -B build/cpp \
+            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DNGLAB_BUILD_TESTS=ON \
+            -DNGLAB_BUILD_BENCH="$bench" \
+            -DNGLAB_NATIVE_ARCH=OFF \
+            "-DCMAKE_CXX_FLAGS=-Wall -Wextra"
 
       - name: Build
         run: cmake --build build/cpp -j "$(nproc)"

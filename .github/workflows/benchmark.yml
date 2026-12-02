@@ -86,19 +86,29 @@ jobs:
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
 
+      # A base commit that does not build (or lacks the benchmarks) must not
+      # fail the PR: the step is allowed to fail, and the EXIT trap restores
+      # the PR commit even when cargo aborts mid-step. `--force` discards
+      # tracked files dirtied at the base (e.g. a rewritten Cargo.lock), which
+      # would otherwise block or leak into the checkout.
       - name: Benchmark base commit (baseline)
         if: github.event_name == 'pull_request'
+        continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          trap 'git checkout --quiet --force "$GITHUB_SHA"' EXIT
           git checkout --quiet "$BASE_SHA"
           cargo bench -p nglab --bench '*' -- --save-baseline main
-          git checkout --quiet -
 
-      # `--baseline-lenient` skips benchmarks that do not exist on the base yet.
+      # `--baseline-lenient` skips benchmarks without a `main` baseline (new
+      # on this PR, or the base commit failed to build). The forced checkout
+      # is a no-op safety net that guarantees the PR commit is measured.
       - name: Compare with main
         if: github.event_name == 'pull_request'
-        run: cargo bench -p nglab --bench '*' -- --baseline-lenient main
+        run: |
+          git checkout --quiet --force "$GITHUB_SHA"
+          cargo bench -p nglab --bench '*' -- --baseline-lenient main
 
       - name: Run benchmarks
         if: github.event_name != 'pull_request'

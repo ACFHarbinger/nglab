@@ -7,6 +7,14 @@
 # Fast formatters/linters run on `git commit` against the staged files. Slow
 # whole-project checks (clippy, mypy, pip-audit) run on `git push`.
 #
+# Pushes are gated: clippy runs with `-D warnings` and mypy must pass whenever
+# the pushed commits touch .rs/.py files. While pre-existing warnings remain,
+# skip a single hook instead of all of them (avoid `--no-verify`):
+#   SKIP=cargo-clippy,mypy git push
+#
+# The prettier hook rewrites every TS/JS file it touches; most of typescript/
+# is not prettier-formatted yet, so expect a formatting-only diff on first edit.
+#
 # Notes:
 #   * python/ is a git submodule (its own repo with its own hooks); git never
 #     lists its files to this config, and the Python hooks also exclude it
@@ -32,7 +40,7 @@ repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.14.13
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix, --exit-non-zero-on-fix]
         types_or: [python, pyi]
         exclude: ^python/
