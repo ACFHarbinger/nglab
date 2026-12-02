@@ -419,6 +419,8 @@ results/
 
 # Added by documentation generation
 python/docs/_build
+docs/python/
+docs/rust/
 rust/docs/nglab
 rust/docs/search.index
 rust/docs/static.files
