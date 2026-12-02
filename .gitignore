@@ -376,11 +376,10 @@ MigrationBackup/
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
 
-# VS Code files for those working on multiple tools
+# VS Code: ignore personal editor state, but share the recommended workspace
+# settings and extension list (see docs/QUICKSTART.md).
 .vscode/*
 !.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
 !.vscode/extensions.json
 *.code-workspace
 
@@ -396,9 +395,6 @@ FodyWeavers.xsd
 
 # JetBrains Rider
 *.sln.iml
-
-# VSCode
-.vscode/
 
 # Temporary files
 *.~lock.*.*#
@@ -423,6 +419,8 @@ results/
 
 # Added by documentation generation
 python/docs/_build
+docs/python/
+docs/rust/
 rust/docs/nglab
 rust/docs/search.index
 rust/docs/static.files
@@ -458,6 +456,11 @@ results_verify/
 
 # Secrets
 assets/secrets/*.txt
+# Local environment files (copy .env.example to .env); only the template is tracked
+.env
+.env.*
+!.env.example
 # C++ / Go module build trees
 cpp/build/
 go/build/
+go/bin/
