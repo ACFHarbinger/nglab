@@ -49,6 +49,7 @@ import { TrainingDashboard } from "../training/TrainingDashboard";
 import { usePaperTrading } from "../../hooks/usePaperTrading";
 import { PaperTradingDashboard } from "./PaperTradingDashboard";
 import { SettingsView } from "../settings/SettingsView";
+import { toHeikinAshi } from "../../utils/heikinAshi";
 
 type Tab = "Trading" | "Analytics" | "Strategy" | "Backtest" | "Portfolio" | "Training" | "Paper" | "Settings";
 
@@ -194,40 +195,6 @@ const generateMockHistory = (currentPrice: number, timeframe: string): ChartData
   }
   return data.reverse(); // Reverse to get chronological order
 };
-
-// Heikin Ashi Calculation Helper
-const calculateHeikinAshi = (data: ChartDataPoint[]): ChartDataPoint[] => {
-  if (data.length === 0) return [];
-
-  const haData: ChartDataPoint[] = [];
-
-  // First candle is same as standard
-  let prevOpen = data[0].open || 0;
-  let prevClose = data[0].close || 0;
-
-  haData.push(data[0]);
-
-  for (let i = 1; i < data.length; i++) {
-    const d = data[i];
-    const haClose = ((d.open || 0) + (d.high || 0) + (d.low || 0) + (d.close || 0)) / 4;
-    const haOpen = (prevOpen + prevClose) / 2;
-    const haHigh = Math.max(d.high || 0, haOpen, haClose);
-    const haLow = Math.min(d.low || 0, haOpen, haClose);
-
-    haData.push({
-      time: d.time,
-      open: haOpen,
-      high: haHigh,
-      low: haLow,
-      close: haClose,
-      value: haClose
-    });
-
-    prevOpen = haOpen;
-    prevClose = haClose;
-  }
-  return haData;
-}
 
 const generateMockOrderBook = (price: number) => {
   const bids: any = {};
@@ -519,7 +486,7 @@ export function TerminalLayout({
   // Derived data for display (Heikin Ashi if selected)
   const displayData = useMemo(() => {
     if (chartType === "HeikinAshi") {
-      return calculateHeikinAshi(chartData);
+      return toHeikinAshi(chartData);
     }
     return chartData;
   }, [chartData, chartType]);
@@ -540,7 +507,15 @@ export function TerminalLayout({
         // If we get multiple updates in the same second, we update the last point's value instead of pushing a new one.
         if (lastPoint && lastPoint.time === now) {
           const updated = [...prev];
-          updated[updated.length - 1] = { ...lastPoint, value: currentPrice };
+          // Keep OHLC candles consistent with the latest tick, otherwise the
+          // candle / Heikin-Ashi views keep showing the stale close.
+          updated[updated.length - 1] = {
+            ...lastPoint,
+            value: currentPrice,
+            close: currentPrice,
+            high: Math.max(lastPoint.high ?? currentPrice, currentPrice),
+            low: Math.min(lastPoint.low ?? currentPrice, currentPrice),
+          };
           return updated;
         }
 
