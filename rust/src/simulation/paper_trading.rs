@@ -65,7 +65,7 @@ impl PaperAccount {
     }
 
     /// Submit an order to the paper account.
-    pub fn submit_order(&mut self, mut order: Order) -> u64 {
+    pub fn submit_order(&mut self, order: Order) -> u64 {
         let id = order.id;
         self.orders.push(order);
         id

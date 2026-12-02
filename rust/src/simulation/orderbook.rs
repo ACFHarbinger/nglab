@@ -9,6 +9,44 @@
  * 1. **Price Priority**: Better prices execute first (Higher Bids, Lower Asks).
  * 2. **Time Priority**: At the same price, earlier orders execute first (FIFO).
  *
+ * Price-time priority is the standard CLOB rule because it rewards the two
+ * things a venue wants from liquidity providers: a better price, and
+ * committing to it earlier. Any other tie-break (size, pro-rata) changes who
+ * gets filled and therefore what strategies trained here learn.
+ *
+ * # How priority is implemented
+ *
+ * - **Integer price keys.** Each side maps `round(price * price_precision)`
+ *   (an `i64`) to a `PriceLevel`. An `f64` such as 100.1 is not exactly
+ *   representable, so two orders at "the same" price could otherwise land on
+ *   different levels; integer keys group them reliably and sort with a total
+ *   order (no NaN, no rounding ties).
+ * - **Price priority by sorting at match time.** The sides are `IndexMap`s,
+ *   which keep *insertion* order, not price order. `match_order` therefore
+ *   collects the opposite side's keys and sorts them (asks ascending, bids
+ *   descending) before walking them, and `best_bid` / `best_ask` scan all
+ *   keys for the max / min.
+ * - **Time priority by FIFO queues.** Each `PriceLevel` holds a `VecDeque`:
+ *   new orders are pushed to the back and the taker always trades against
+ *   the front. A partially filled maker stays at the front.
+ * - **Re-queued orders lose priority.** An iceberg's refreshed slice, a
+ *   repriced pegged order and a modified order all re-enter at the back of
+ *   their level, as a new order would.
+ * - **Maker price.** A trade prints at the resting order's level price, not
+ *   at the taker's limit, so an aggressive taker receives any price
+ *   improvement.
+ *
+ * # Complexity
+ *
+ * With `L` price levels on the opposite side, `N` resting orders, `F` fills
+ * and `P` pegged orders:
+ *
+ * - `match_order` (behind every submit): O(L log L) to sort the keys,
+ *   O(F) to fill, O(L) to drop emptied levels; plus O(P * N) for pegged
+ *   repricing when any pegged orders exist.
+ * - `best_bid`, `best_ask`, `mid_price`, `spread`: O(L) key scan.
+ * - `cancel_order`, `has_order`, `get_queue_position`: O(N) search by ID.
+ *
  * # Features
  *
  * - **Limit Orders**: Orders to buy/sell at a specific price or better.
@@ -362,9 +400,11 @@ pub struct Trade {
 #[cfg_attr(feature = "python", pyclass)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct OrderBook {
-    /** Bids ordered by price (highest first) */
+    /** Bid levels keyed by integer price (`price * price_precision`).
+     * Insertion-ordered, NOT price-ordered: matching sorts keys descending. */
     bids: IndexMap<i64, PriceLevel>,
-    /** Asks ordered by price (lowest first) */
+    /** Ask levels keyed by integer price (`price * price_precision`).
+     * Insertion-ordered, NOT price-ordered: matching sorts keys ascending. */
     asks: IndexMap<i64, PriceLevel>,
     /** Orders waiting for a trigger price (Stop/TakeProfit) */
     pub stop_orders: Vec<Order>,
@@ -372,7 +412,8 @@ pub struct OrderBook {
     next_order_id: u64,
     /** Current timestamp */
     timestamp: u64,
-    /** Price precision multiplier */
+    /** Price precision multiplier used to build integer level keys
+     * (10_000, i.e. 1e-4 price resolution) */
     price_precision: f64,
     /** Last trade price for trigger checking */
     pub last_price: f64,
@@ -879,6 +920,8 @@ impl OrderBook {
 
 impl OrderBook {
     fn price_to_key(&self, price: f64) -> i64 {
+        // Round to an integer key so that prices which differ only by float
+        // representation error share one level, and keys sort totally.
         (price * self.price_precision).round() as i64
     }
 
@@ -1070,6 +1113,9 @@ impl OrderBook {
             order.bracket_tp,
         );
 
+        // Fill-or-Kill is all-or-nothing, and fills cannot be rolled back once
+        // matching starts, so first check that enough crossable quantity rests
+        // on the opposite side.
         if order.order_type == OrderType::FillOrKill {
             let mut avail = 0.0;
             match side {
@@ -1101,6 +1147,8 @@ impl OrderBook {
 
         let (final_filled, is_filled) = match side {
             Side::Bid => {
+                // PRICE PRIORITY: `asks` is insertion-ordered, so sort its
+                // integer price keys ascending to hit the cheapest ask first.
                 let mut ask_keys: Vec<_> = self.asks.keys().copied().collect();
                 ask_keys.sort();
                 for k in ask_keys {
@@ -1116,11 +1164,17 @@ impl OrderBook {
                             | OrderType::Pegged
                     ) && order.price < p
                     {
+                        // Keys are sorted, so every later level is beyond our
+                        // limit too. Market orders never take this exit.
                         break;
                     }
                     if let Some(level) = self.asks.get_mut(&k) {
+                        // TIME PRIORITY: always trade against the front of the
+                        // level's FIFO queue, i.e. the oldest resting order.
                         while !level.is_empty() && !order.is_filled() {
                             let mut maker = level.orders.front().cloned().unwrap();
+                            // Expired makers are removed lazily, when matching
+                            // reaches them (`prune_expired_orders` does it in bulk).
                             if let Some(e) = maker.expiry {
                                 if e <= self.timestamp {
                                     level.orders.pop_front();
@@ -1132,6 +1186,8 @@ impl OrderBook {
                             order.filled += qty;
                             maker.filled += qty;
                             level.total_quantity -= qty;
+                            // Print at the maker's level price `p`, not the
+                            // taker's limit: the taker gets any improvement.
                             trades.push(Trade {
                                 maker_order_id: maker.id,
                                 taker_order_id: id,
@@ -1151,6 +1207,10 @@ impl OrderBook {
                             ));
                             if maker.is_filled() {
                                 level.orders.pop_front();
+                                // Iceberg refill goes to the BACK of the queue:
+                                // like on real venues, a new visible slice is a
+                                // new order for time priority, so hidden size
+                                // cannot jump ahead of displayed liquidity.
                                 if maker.iceberg_total.is_some() {
                                     maker.refresh_iceberg();
                                     if maker.quantity > 0.0 {
@@ -1158,6 +1218,9 @@ impl OrderBook {
                                     }
                                 }
                             } else if let Some(front) = level.orders.front_mut() {
+                                // Partial maker fill: update the queued order in
+                                // place (`maker` is a clone) so it keeps its
+                                // place at the front.
                                 front.filled = maker.filled;
                             }
                         }
@@ -1165,6 +1228,9 @@ impl OrderBook {
                 }
                 self.asks.retain(|_, l| !l.is_empty());
                 let (ff, iff) = (order.filled, order.is_filled());
+                // Only Limit and Pegged remainders rest in the book (at the
+                // back of their level). Market, IOC and FOK remainders are
+                // discarded.
                 if (order.order_type == OrderType::Limit || order.order_type == OrderType::Pegged)
                     && !iff
                 {
@@ -1173,6 +1239,9 @@ impl OrderBook {
                 (ff, iff)
             }
             Side::Ask => {
+                // Mirror of the bid side: sort bid keys descending so the
+                // highest bid is hit first; the same FIFO, maker-price and
+                // iceberg rules apply within each level.
                 let mut bid_keys: Vec<_> = self.bids.keys().copied().collect();
                 bid_keys.sort_by(|a, b| b.cmp(a));
                 for k in bid_keys {
@@ -1193,6 +1262,8 @@ impl OrderBook {
                     if let Some(level) = self.bids.get_mut(&k) {
                         while !level.is_empty() && !order.is_filled() {
                             let mut maker = level.orders.front().cloned().unwrap();
+                            // Expired makers are removed lazily, when matching
+                            // reaches them (`prune_expired_orders` does it in bulk).
                             if let Some(e) = maker.expiry {
                                 if e <= self.timestamp {
                                     level.orders.pop_front();
@@ -1246,6 +1317,8 @@ impl OrderBook {
             }
         };
 
+        // Fill side effects (OCO sibling cancels, bracket exit orders) run only
+        // after matching, so they cannot mutate the levels being walked above.
         for (m_id, m_side, m_qty, m_iff, m_oco, m_sl, m_tp) in maker_fills {
             self.handle_order_fill(m_id, m_side, m_qty, m_iff, m_oco, m_sl, m_tp);
         }
@@ -1283,6 +1356,12 @@ impl OrderBook {
     }
 
     /// Modify an existing order's price or quantity.
+    ///
+    /// A same-price size reduction keeps the order ID; anything else cancels
+    /// the order and submits a new limit order (which may match immediately)
+    /// under a new ID. Either way the order loses time priority: whatever
+    /// rests re-enters at the back of its level's queue (many real venues let
+    /// a pure size reduction keep its place).
     pub fn modify_order(
         &mut self,
         order_id: u64,
@@ -1348,7 +1427,8 @@ impl OrderBook {
     pub fn get_order_price(&self, order_id: u64) -> Option<f64> {
         for (&price, level) in &self.bids {
             if level.orders.iter().any(|o| o.id == order_id) {
-                return Some(price as f64 / self.price_precision); // Wait, price is i64 in IndexMap?
+                // Map keys are integer prices; convert back to a float price.
+                return Some(price as f64 / self.price_precision);
             }
         }
         for (&price, level) in &self.asks {
@@ -1485,7 +1565,7 @@ impl OrderBook {
         for &id in &self.pegged_orders {
             if let Some((current_price, reference, offset)) = find_order_info(id) {
                 if let Some(new_price) = self.calculate_peg_price(reference, offset) {
-                    if (new_price - current_price).abs() > std::f64::EPSILON {
+                    if (new_price - current_price).abs() > f64::EPSILON {
                         updates.push((id, new_price));
                     }
                 }
@@ -1499,7 +1579,9 @@ impl OrderBook {
             self.pegged_orders.remove(&id);
         }
 
-        // Apply updates
+        // Apply updates. A repriced order re-enters at the back of its new
+        // level: a price change is a new commitment, so it loses time
+        // priority, as on real venues.
         for (id, new_price) in updates {
             if let Some(mut order) = self.pop_order(id) {
                 order.price = new_price;

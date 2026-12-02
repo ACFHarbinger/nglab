@@ -3,26 +3,33 @@
 //! This module provides the high-performance backtesting and simulation
 //! infrastructure, including order books, reinforcement learning gym environments,
 //! multi-asset trading simulators, and risk management systems.
+//!
+//! | Module | Role |
+//! | :-- | :-- |
+//! | `orderbook` | Central Limit Order Book (CLOB) matching engine |
+//! | `gym` | Gymnasium-style single-asset RL environment |
+//! | `multi_asset` | Multi-asset RL environment with shared cash |
+//! | `multi_agent` | Background noise and momentum agents |
+//! | `market_maker` | Inventory-skewed automated market maker |
+//! | `spreads` | Multi-leg spread orders |
+//! | `options` | Options market with Black-Scholes Greeks |
+//! | `scenarios` | Stress-test scenarios and Monte Carlo paths |
+//! | `risk` | Position sizing, drawdown and VaR limits |
+//! | `circuit_breaker` | Volatility halts |
+//! | `polymarket` | Prediction-market (CTF) simulation |
+//! | `paper_trading` | Paper trading account state |
+//!
+//! Each module carries its own module-level documentation.
 
-/// Circuit breaker for volatility protection.
 pub mod circuit_breaker;
-/// Reinforcement learning environment (Gym-compatible).
 pub mod gym;
-/// Market making logic and spread management.
 pub mod market_maker;
-/// Multi-agent simulation framework.
 pub mod multi_agent;
-/// Multi-asset market simulation.
 pub mod multi_asset;
-/// Options market simulation.
 pub mod options;
-/// Central Limit Order Book (CLOB).
 pub mod orderbook;
 pub mod paper_trading;
-/// Polymarket-specific simulation logic.
 pub mod polymarket;
-/// Risk management and position sizing.
 pub mod risk;
-/// Scenario analysis and stress testing.
 pub mod scenarios;
 pub mod spreads;

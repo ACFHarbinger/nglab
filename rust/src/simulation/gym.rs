@@ -2,9 +2,48 @@
  * Gymnasium-compatible trading environment
  *
  * Implements the standard RL interface (reset, step) with:
- * - Discrete and continuous action spaces
- * - Normalized observations via zero-copy numpy arrays
- * - Risk-adjusted reward functions
+ * - A discrete action space (hold / buy / sell)
+ * - Normalized observations, returned to Python as numpy arrays
+ * - A risk-adjusted reward (return minus cost and drawdown penalties)
+ *
+ * # Observation design
+ *
+ * A `lookback x 6` matrix (row-major), one row per past step:
+ *
+ * | Column | Feature | Why |
+ * | :-- | :-- | :-- |
+ * | 0 | price / first price of the series | scale-free, so one policy works across assets and price levels |
+ * | 1 | simple return versus the previous price | stationary signal; raw prices are not |
+ * | 2 | volume | placeholder, always 0 (no volume data yet) |
+ * | 3 | order-book imbalance in `[-1, 1]` | short-term pressure from the simulated book |
+ * | 4 | position / initial capital | exposure (note: units of position over dollars of capital) |
+ * | 5 | cash / initial capital | remaining buying power |
+ *
+ * Columns 3-5 are the *current* values, repeated in every row; only columns
+ * 0-1 vary along the lookback window. Rows that would fall past the end of
+ * the price series stay 0. Every value goes through `SafeFloat`, which maps
+ * NaN to 0 and infinities to the finite extremes, so one bad tick cannot
+ * feed non-finite inputs to the network.
+ *
+ * # Reward design
+ *
+ * ```text
+ * reward = 100 * return - 100 * fee / initial_capital - 0.1 * drawdown
+ * ```
+ *
+ * - `return` is the one-step change in portfolio value. Scaling by 100
+ *   (percent) brings typical per-step rewards much closer to unit magnitude
+ *   than raw fractional returns, which RL optimizers handle better.
+ * - The fee term penalizes trading. The fee has already been deducted from
+ *   cash and so is also inside `return`; this term charges it a second time,
+ *   making over-trading cost more than the true fee.
+ * - `drawdown` is the fraction below the peak portfolio value, where the
+ *   peak is rebuilt by compounding the stored per-step returns. With weight
+ *   0.1 it adds at most 0.1 per step, small next to the return term (a 1%
+ *   move is worth 1.0).
+ *
+ * An episode terminates when portfolio value reaches 0 or the price series
+ * runs out, and truncates after `max_steps` steps.
  */
 
 #[cfg_attr(not(feature = "python"), allow(unused_imports))]
@@ -36,7 +75,8 @@ pub enum ActionType {
     Hold = 0,
     /** Buy (long) */
     Buy = 1,
-    /** Sell (short) */
+    /** Sell: reduce or close a long position. Shorting is not supported, so
+     * with no position this does nothing. */
     Sell = 2,
 }
 
@@ -88,7 +128,7 @@ pub struct StepInfo {
     pub portfolio_value: f64,
     /// Current net position
     pub position: f64,
-    /// Remining cash balance
+    /// Remaining cash balance
     pub cash: f64,
     /// Current rolling Sharpe ratio
     pub sharpe_ratio: f64,
@@ -160,8 +200,10 @@ type ReturnsHistory = SmallVec<[f64; 64]>;
  *
  * # Features
  *
- * - **Zero-Copy Observations**: Leverages `numpy` crate for efficient data transfer to Python.
- * - **Configurable Rewards**: Supports various reward schemes (PnL, Sharpe Ratio, etc.).
+ * - **Observations**: Built in a reusable buffer, returned to Python as
+ *   numpy arrays (see the module docs for the feature layout).
+ * - **Reward**: Percent return minus a fee penalty and a drawdown penalty
+ *   (see the module docs).
  * - **Market Simulation**: Integrated with `OrderBook` for realistic execution.
  *
  * # Fields
@@ -216,7 +258,6 @@ pub struct TradingEnv {
     pub algo_manager: crate::execution::AlgoManager,
     /** Automated market making agent */
     pub market_maker: crate::simulation::market_maker::MarketMaker,
-    /** Active multi-leg spread orders */
     /** Active multi-leg spread orders */
     pub spread_orders: Vec<crate::simulation::spreads::SpreadOrder>,
     /** Maximum drawdown tracked */
@@ -311,7 +352,11 @@ impl TradingEnv {
         Ok((obs, info))
     }
 
-    /** Take a step in the environment */
+    /** Take a step in the environment.
+     *
+     * Note: unlike `step_rs`, this path does not check the circuit breaker
+     * and does not run order expiry, the background agents, algorithmic
+     * orders, the market maker or spread orders. */
     #[allow(clippy::type_complexity)]
     #[instrument(skip(self, py), fields(step = self.total_steps, action = action))]
     pub fn step<'py>(
@@ -677,6 +722,9 @@ impl TradingEnv {
                     0.0
                 };
 
+                // Feature layout and rationale: see "Observation design"
+                // in the module docs. Columns 3-5 read the *current* book and
+                // account, so they are identical in every row.
                 let row_data = [
                     SafeFloat::new(safe_div(price, self.prices[0], 1.0)).unwrap(), // Normalized price
                     SafeFloat::new(returns).unwrap(),                              // Returns
@@ -703,6 +751,9 @@ impl TradingEnv {
             None => return Ok(0.0),
         };
 
+        // Fixed notional per trade (10% of initial capital): with a discrete
+        // action space the policy decides *when* to trade, not *how much*,
+        // and every trade carries the same risk.
         let trade_size = self.initial_capital * 0.1; // Fixed position sizing
         let mut cost = 0.0;
 
@@ -717,7 +768,10 @@ impl TradingEnv {
                     self.position += shares;
                     cost = tx_cost;
 
-                    // Update orderbook with our trade
+                    // Accounting above uses the replayed price. The order is
+                    // also sent to the book so our trade consumes simulated
+                    // liquidity that other agents see; the book's fills are
+                    // not used for accounting.
                     self.orderbook.submit_market_order(shares, Side::Bid)?;
                 }
             }
@@ -742,13 +796,16 @@ impl TradingEnv {
 
     /** Calculate risk-adjusted reward */
     fn calculate_reward(&self, returns: f64, trade_cost: f64) -> f64 {
-        // Simple reward: returns minus transaction costs
+        // See "Reward design" in the module docs.
+        // Percent return: brings per-step rewards closer to unit magnitude.
         let base_reward = returns * 100.0; // Scale up small returns
 
-        // Penalty for holding costs (encourage action when appropriate)
+        // Fee penalty, in the same percent units. The fee was already taken
+        // out of cash (and so out of `returns`); this charges it again.
         let cost_penalty = trade_cost / self.initial_capital * 100.0;
 
-        // Drawdown penalty
+        // Drawdown penalty: rebuild the equity peak by compounding the stored
+        // per-step returns from the initial capital. O(steps) per call.
         let max_value: f64 = self
             .returns
             .iter()
@@ -790,6 +847,7 @@ impl TradingEnv {
         let std = variance.sqrt();
 
         if std > 0.0 {
+            // Annualized with sqrt(252): treats one step as one trading day.
             safe_div(mean, std, 0.0) * (252.0_f64).sqrt() // Annualized
         } else {
             0.0
@@ -886,13 +944,16 @@ impl TradingEnv {
         }
     }
 
-    /** Process active multi-leg spread orders */
     /** Submit a spread order */
     pub fn submit_spread_order(&mut self, order: crate::simulation::spreads::SpreadOrder) {
         self.spread_orders.push(order);
     }
 
-    /** Process active multi-leg spread orders */
+    /** Process active multi-leg spread orders.
+     *
+     * Placeholder: an order is removed once the current price is within 1%
+     * of its `limit_price`, but no leg is actually traded and cash and
+     * position are not changed. */
     fn process_spread_orders(&mut self) {
         // Simple mock implementation for now
         // In reality, this would check if leg conditions are met and execute component orders

@@ -1,3 +1,47 @@
+//! Multi-asset trading environment with shared cash and risk management.
+//!
+//! `MultiAssetEnv` runs one `OrderBook`, one price series, one position and
+//! one `AlgoManager` per asset, all funded from a single cash balance and
+//! supervised by one portfolio-level `RiskManager`. It exposes a
+//! Gymnasium-style `reset` / `step` interface (natively and, with the
+//! `python` feature, to Python) where the action is one discrete
+//! `ActionType` per asset.
+//!
+//! # Step sequence
+//!
+//! For each asset, in the order of `assets`:
+//!
+//! 1. seed the book with a tight two-sided quote around the current price if
+//!    it has no bids (`seed_orderbook`), then fire any stop/take-profit
+//!    triggers at that price;
+//! 2. execute the agent's action as a market order sized at 5% of initial
+//!    capital, scaled by the risk manager's position multiplier.
+//!
+//! Then algorithmic orders and multi-leg spread orders are processed, time
+//! advances, the reward is computed and the risk manager is updated.
+//!
+//! # Observation
+//!
+//! A row-major `lookback x (assets * 6)` matrix flattened into a `Vec<f64>`.
+//! Each asset contributes six columns per row:
+//!
+//! | Column | Feature |
+//! | :-- | :-- |
+//! | 0 | raw price |
+//! | 1 | log return versus the previous price |
+//! | 2 | 21-sample rolling standard deviation of price (0 until 21 samples exist) |
+//! | 3 | order-book imbalance (current book, same value in every row) |
+//! | 4 | current position x that row's price / current portfolio value |
+//! | 5 | reserved, always 0 |
+//!
+//! # Reward
+//!
+//! The one-step percentage change of portfolio value (`return * 100`). The
+//! scaling brings typical per-step rewards much closer to unit magnitude than
+//! raw fractional returns, which RL optimizers handle better. The episode
+//! terminates when portfolio value reaches zero and truncates after
+//! `max_steps` steps.
+
 use crate::errors::{ArenaError, ArenaResult};
 use rand::SeedableRng;
 use std::collections::HashMap;
@@ -35,21 +79,38 @@ pub struct MultiAssetStepResult {
 /// A multi-asset trading environment with risk management.
 #[cfg_attr(feature = "python", pyclass)]
 pub struct MultiAssetEnv {
+    /// Asset symbols, in the order used for actions and observation columns.
     pub assets: Vec<String>,
+    /// One order book per asset symbol.
     pub orderbooks: HashMap<String, OrderBook>,
+    /// Price history per asset symbol, indexed by `current_step`.
     pub prices: HashMap<String, Vec<f64>>,
+    /// Index into the price series of the current step.
     pub current_step: usize,
+    /// Held quantity (units, not notional) per asset symbol.
     pub positions: HashMap<String, f64>,
+    /// Cash balance shared by all assets.
     pub cash: f64,
+    /// Starting cash; also the base for action sizing.
     pub initial_capital: f64,
+    /// Fee rate charged on the notional of every fill (e.g. 0.001 = 0.1%).
     pub transaction_cost: f64,
+    /// Number of past steps in each observation; episodes start at this step.
     pub lookback: usize,
+    /// Number of steps after which an episode is truncated.
     pub max_steps: usize,
+    /// Steps taken since the last reset.
     pub total_steps: u64,
+    /// Observation columns contributed by each asset (currently 6).
     pub features_per_asset: usize,
+    /// Seeded RNG for the random slippage factor used when sizing agent trades.
     pub rng: StdRng,
+    /// Algorithmic execution orders (TWAP, VWAP, POV, IS) per asset symbol.
     pub algo_managers: HashMap<String, AlgoManager>,
+    /// Pending multi-leg spread orders, executed once marketable.
     pub spread_orders: Vec<SpreadOrder>,
+    /// Portfolio-level risk manager; its position multiplier scales every
+    /// agent trade and blocks trading entirely when it reaches 0.
     pub risk_manager: RiskManager,
 }
 
@@ -309,6 +370,13 @@ impl MultiAssetEnv {
 }
 
 impl MultiAssetEnv {
+    /// Seed an empty book with a two-sided quote around `price`.
+    ///
+    /// When the book for `asset` has no bids, places 1000 units on each side
+    /// at `price` +/- 0.05% (a 0.1% spread). Replaying a price series gives
+    /// the books no natural liquidity, so without this seed the agent's
+    /// market orders would have nothing to trade against. Does nothing if the
+    /// book already has bids or the asset is unknown.
     pub fn seed_orderbook(&mut self, asset: &str, price: f64) -> ArenaResult<()> {
         if let Some(ob) = self.orderbooks.get_mut(asset) {
             if ob.best_bid().is_none() {
@@ -412,15 +480,10 @@ impl MultiAssetEnv {
     fn process_algo_orders(&mut self) -> ArenaResult<()> {
         let current_step = self.current_step as u64;
 
-        // Iterate over algo managers and step them.
-        // Note: Trades are not yet captured from AlgoManager::step.
-        // We iterate keys first to avoid double mutable borrow of self.
-
-        // Collect assets with active algo managers to avoid borrowing self.algo_managers
-        // while borrowing self.orderbooks.
-        // Actually, we can just iterate self.algo_managers if we don't access self.orderbooks via self methods.
-        // But we need to get mutable reference to orderbook from self.orderbooks.
-
+        // Step every asset's algo manager against that asset's book and collect
+        // the fills. They are applied to cash/positions only after the loop,
+        // because `apply_trades` needs `&mut self` while the loop holds
+        // mutable borrows of `algo_managers` and `orderbooks`.
         let assets_with_algos: Vec<String> = self.algo_managers.keys().cloned().collect();
 
         let mut all_trades = Vec::new();
@@ -428,7 +491,8 @@ impl MultiAssetEnv {
         for asset in assets_with_algos {
             if let Some(manager) = self.algo_managers.get_mut(&asset) {
                 if let Some(ob) = self.orderbooks.get_mut(&asset) {
-                    // Placeholder volume. In real sim, track actual market volume.
+                    // Fixed placeholder for the market volume seen by POV
+                    // orders; the env does not track traded volume yet.
                     let volume = 1000.0;
                     let trades = manager.step(current_step, ob, volume);
                     if !trades.is_empty() {
@@ -458,10 +522,12 @@ impl MultiAssetEnv {
                     if let Some(ob) = self.orderbooks.get_mut(&leg.asset) {
                         // Calculate quantity for this leg
                         let leg_qty = order.quantity * leg.ratio;
-                        // Execute market order for this leg
-                        // Note: can_execute checked liquidity, but race conditions in real world apply.
-                        // Here it is sequential so it should work if liquidity wasn't taken by previous spread in same loop.
-                        // For simplicity in this simulation step, we assume it fills.
+                        // Execute market order for this leg.
+                        // Note: `can_execute` only compared top-of-book
+                        // prices; it did not check depth, and an earlier
+                        // spread in this loop may already have taken that
+                        // liquidity. A leg can therefore fill at worse levels
+                        // or only partially, and the spread is still removed.
                         let (_id, trades) = ob.submit_market_order(leg_qty, leg.side)?;
                         if !trades.is_empty() {
                             spread_trades.push((leg.asset.clone(), trades));
@@ -491,6 +557,11 @@ impl MultiAssetEnv {
     }
 
     /// Submit an algorithmic order (Python API).
+    ///
+    /// `side_idx` 0 is a buy and anything else a sell; an unknown
+    /// `algo_type_str` falls back to TWAP; an unknown `asset` is ignored.
+    /// Only compiled with the `python` feature. It lives outside the
+    /// `#[pymethods]` block, so it is not currently exported to Python.
     #[cfg(feature = "python")]
     #[allow(clippy::too_many_arguments)]
     pub fn submit_algo_order_py(
@@ -526,6 +597,10 @@ impl MultiAssetEnv {
     }
 
     /// Submit a spread order (Python API).
+    ///
+    /// Only compiled with the `python` feature. Like `submit_algo_order_py`
+    /// it lives outside the `#[pymethods]` block, so it is not currently
+    /// exported to Python.
     #[cfg(feature = "python")]
     pub fn submit_spread_order_py(&mut self, _py: Python, spread_order: SpreadOrder) {
         self.spread_orders.push(spread_order);
@@ -645,9 +720,11 @@ mod tests {
             env.step_native(vec![0]).unwrap();
         }
 
-        // NOTE: Currently AlgoManager does NOT bubble up trades to env positions/cash.
-        // So checking env.positions won't work until we plug that gap.
-        // For now, check the internal state of the algo (if possible) or just that it runs.
+        // The TWAP fills are booked into env positions/cash by
+        // `process_algo_orders`; tests/algo_integration_tests.rs covers that.
+        // This test only checks that the algo runs without error: by the end
+        // of the loop its window has closed and it has been removed from
+        // `active_orders`.
         let _executed_qty = env
             .algo_managers
             .get("BTC")
@@ -659,10 +736,6 @@ mod tests {
                 _ => 0.0,
             })
             .sum::<f64>();
-
-        // Because env doesn't consume trades yet, the cache hasn't changed.
-        // But executed_qty in state SHOULD increase if it hit the orderbook.
-        // assert!(executed_qty > 0.0);
     }
 
     #[test]

@@ -26,10 +26,13 @@ pub struct Leg {
 #[ts(export)]
 /// Type of spread strategy.
 pub enum SpreadType {
-    /// Purchase one asset, sell another (e.g., Calendar, Vertical).
+    /// Buy one expiry and sell another of the same underlying and strike.
     Calendar,
+    /// Buy one strike and sell another of the same underlying and expiry
+    /// (see `SpreadOrder::new_vertical_spread`).
     Vertical,
-    /// Low risk, limited profit strategy (e.g., Iron Condor, Butterfly).
+    /// Three strikes in a 1:2:1 ratio (buy wings, sell the body): a
+    /// low-risk, limited-profit structure (see `SpreadOrder::new_butterfly`).
     Butterfly,
     /// Custom user-defined combination.
     Custom,
@@ -43,10 +46,10 @@ pub struct SpreadOrder {
     pub spread_type: SpreadType,
     /// List of legs definitions.
     pub legs: Vec<Leg>,
-    /// Limit price for the *net* spread.
-    /// Net Price = Sum(Leg Price * Ratio * (Side==Bid ? 1 : -1)) ??
-    /// Convention: Debit is positive cost, Credit is negative cost.
-    /// Limit: Max Debit (for buy) or Min Credit (for sell).
+    /// Limit price for the *net* spread, per unit of spread quantity:
+    /// `sum(leg_price * ratio * (+1 for Bid legs, -1 for Ask legs))`.
+    /// A positive value is the maximum net debit we accept; a negative value
+    /// is the minimum net credit we require.
     pub limit_price: f64,
     /// Quantity of the complex order (units of the spread).
     pub quantity: f64,
@@ -125,6 +128,9 @@ impl SpreadOrder {
     /// Returns true if the net cost of taking liquidity across all legs meets the limit price.
     ///
     /// Note: This assumes "Fill or Kill" logic for the spread (atomic).
+    /// Only top-of-book prices are compared; the depth available at those
+    /// prices is not checked against `quantity * ratio`, so a "marketable"
+    /// spread can still fill legs at worse levels or only partially.
     pub fn can_execute(&self, books: &std::collections::HashMap<String, OrderBook>) -> bool {
         let mut net_cost = 0.0;
 
