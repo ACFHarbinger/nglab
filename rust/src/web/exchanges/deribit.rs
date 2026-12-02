@@ -35,9 +35,13 @@ struct DeribitInstrument {
     kind: String, // "future", "option", "spot"
 }
 
+/// Payload of `public/ticker`.
+///
+/// Deribit also echoes `instrument_name`, but `get_market_data` deliberately
+/// returns the caller's spelling of the symbol, so it is not decoded (serde
+/// skips unknown keys).
 #[derive(Deserialize, Debug)]
 struct DeribitTicker {
-    instrument_name: String,
     last_price: f64,
     best_bid_price: f64,
     best_ask_price: f64,
@@ -297,5 +301,26 @@ mod tests {
         let resp: DeribitResponse<Vec<DeribitInstrument>> = serde_json::from_str(json).unwrap();
         assert_eq!(resp.result[0].instrument_name, "BTC-PERPETUAL");
         assert!(resp.result[0].is_active);
+    }
+
+    #[test]
+    fn test_deribit_ticker_ignores_echoed_instrument_name() {
+        let json = r#"
+        {
+            "jsonrpc": "2.0",
+            "result": {
+                "instrument_name": "BTC-PERPETUAL",
+                "last_price": 96850.5,
+                "best_bid_price": 96850.0,
+                "best_ask_price": 96851.0,
+                "stats": { "volume": 1234.5, "high": 97000.0, "low": 95000.0 }
+            }
+        }
+        "#;
+        let resp: DeribitResponse<DeribitTicker> = serde_json::from_str(json).unwrap();
+        assert_eq!(resp.result.last_price, 96850.5);
+        assert_eq!(resp.result.best_bid_price, 96850.0);
+        assert_eq!(resp.result.best_ask_price, 96851.0);
+        assert_eq!(resp.result.stats.volume, 1234.5);
     }
 }

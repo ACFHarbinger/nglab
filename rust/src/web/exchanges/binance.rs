@@ -18,9 +18,13 @@ impl Binance {
     }
 }
 
+/// Response of `GET /api/v3/ticker/price`.
+///
+/// Binance also echoes `symbol`, but `get_market_data` deliberately returns the
+/// caller's spelling of the symbol, so only the price is decoded (serde skips
+/// unknown keys).
 #[derive(Deserialize)]
 struct BinanceTicker {
-    symbol: String,
     price: String,
 }
 
@@ -213,5 +217,17 @@ impl Exchange for Binance {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_binance_ticker_ignores_echoed_symbol() {
+        let json = r#"{"symbol":"BTCUSDT","price":"96850.10000000"}"#;
+        let ticker: BinanceTicker = serde_json::from_str(json).unwrap();
+        assert_eq!(ticker.price, "96850.10000000");
     }
 }

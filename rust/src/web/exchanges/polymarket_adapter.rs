@@ -59,15 +59,18 @@ impl Exchange for PolymarketAdapter {
         &self,
         symbol: &str,
     ) -> Result<MarketData, Box<dyn Error + Send + Sync>> {
-        // Usually Polymarket market data is fetched via resolve_market or streaming.
-        // This is a simplified fetch for a single market question/id.
+        // A throwaway scraper is used because `resolve_market` needs `&mut self`
+        // (this method only has `&self`) and appends the resolved token ids to
+        // the scraper's state, which must not leak into `self.scraper`.
+        //
+        // Resolving is only a validation step: it turns an unknown market id or
+        // slug into an `Err`. The metadata the scraper keeps (title and outcome
+        // names) holds no prices, so it is not read here.
         let mut scraper = PolymarketScraper::new();
         scraper.resolve_market(symbol).await?;
-        let meta = scraper.get_metadata();
 
-        // This doesn't actually give price.
-        // Real price comes from streaming or clob-api.
-        // For now returning mock/placeholder if we don't have a direct "get_price" method in scraper.
+        // The scraper exposes no price lookup, so this returns a fixed
+        // placeholder quote. Live prices come from `stream_prices`.
         Ok(MarketData {
             symbol: symbol.to_string(),
             price: 0.5, // Placeholder
