@@ -13,20 +13,25 @@ of the Go and C++ daemons. Implementation lives in [`rust/`](../../rust/) and
 
 ## §2 — Binary lifecycle management (Priority 0)
 
-- [ ] Spin up the Go Crypto Daemon with a chosen dynamic port
+- [x] Spin up the Go Crypto Daemon with a chosen dynamic port
       (`crypto-daemon --port=<n>`) via `std::process::Command` or Tauri's Shell plugin.
-- [ ] Spin up the C++ HFT daemon and attach to its shared-memory segment as a reader.
-- [ ] Health-monitor both; restart on crash with backoff; propagate status to the UI.
-- [ ] Clean shutdown: SIGTERM children, unmap shm, close loopback.
+- [x] Spin up the C++ HFT daemon and attach to its shared-memory segment as a reader.
+- [x] Health-monitor both; restart on crash with backoff; propagate status to the UI.
+- [x] Clean shutdown: SIGTERM children, unmap shm, close loopback.
 
 ## §3 — De-scoping (migration)
 
 - [ ] Remove crypto feed/exchange/JSON-RPC code paths (now in Go — [crypto_go.md](crypto_go.md)).
+      (partial: blocked on Go parity — only the Binance WS feed exists in Go; Kraken, Deribit,
+      REST and JSON-RPC still live in `rust/src/web/exchanges/`.)
 - [ ] Remove sub-µs execution / raw matching (now in C++ — [hft_cpp.md](hft_cpp.md)).
-- [ ] Keep thin adapter layers: loopback reader (from Go), shm reader (from C++).
+      (open: `rust/src/simulation/orderbook.rs` is the PyO3/gym simulation CLOB, so removal needs
+      a parity/ownership decision first.)
+- [x] Keep thin adapter layers: loopback reader (from Go), shm reader (from C++).
 
 ## §4 — IPC readers
 
-- [ ] Loopback client for the Go bridge (length-prefixed Protobuf frames).
-- [ ] Lock-free shm reader for the C++ metrics block (seqlock/double-buffer aware).
-- [ ] Surface both as unified `#[tauri::command]` streams to the frontend.
+- [x] Loopback client for the Go bridge (length-prefixed Protobuf frames).
+- [x] Lock-free shm reader for the C++ metrics block (seqlock/double-buffer aware).
+- [x] Surface both as unified `#[tauri::command]` streams to the frontend. (`hub_start`/`hub_stop`/
+      `hub_status` + `hub://status|telemetry|frame` events.)

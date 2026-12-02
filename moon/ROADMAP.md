@@ -32,14 +32,14 @@ See [`ARCHITECTURE.md`](../docs/ARCHITECTURE.md) for the tier diagram and IPC bo
 The highest-priority track: extract Crypto and HFT logic out of Rust into the tiers where they
 belong, per the migration directives.
 
-| # | Item | Direction | Roadmap |
-| :--- | :--- | :--- | :--- |
-| M.1 | Migrate crypto trading logic, exchange WS feeds, JSON-RPC node connections | Rust → **Go** | [crypto_go.md](roadmaps/crypto_go.md) |
-| M.2 | Go loopback server on `127.0.0.1`, dynamic `--port` handshake from Rust | New (Go) | [crypto_go.md §2](roadmaps/crypto_go.md) |
-| M.3 | Migrate sub-µs execution loops, raw order-book matching, Tier-1 logic | Rust → **C++** | [hft_cpp.md](roadmaps/hft_cpp.md) |
-| M.4 | C++ shared-memory (`shm_open`/`mmap`) metrics bridge (zero-copy) | New (C++) | [hft_cpp.md §2](roadmaps/hft_cpp.md) |
-| M.5 | Protobuf universal schema + codegen for TS/Rust/Go/C++ | New | [schema_protobuf.md](roadmaps/schema_protobuf.md) |
-| M.6 | Rust lifecycle manager spins up/monitors/restarts Go + C++ binaries | Rust | [core_rust.md](roadmaps/core_rust.md) |
+| # | Item | Direction | Roadmap | Status |
+| :--- | :--- | :--- | :--- | :--- |
+| M.1 | Migrate crypto trading logic, exchange WS feeds, JSON-RPC node connections | Rust → **Go** | [crypto_go.md](roadmaps/crypto_go.md) | Partial: Binance WS feed ported; Kraken/Deribit, REST, JSON-RPC, trading pending |
+| M.2 | Go loopback server on `127.0.0.1`, dynamic `--port` handshake from Rust | New (Go) | [crypto_go.md §2](roadmaps/crypto_go.md) | Done |
+| M.3 | Migrate sub-µs execution loops, raw order-book matching, Tier-1 logic | Rust → **C++** | [hft_cpp.md](roadmaps/hft_cpp.md) | Partial: DOD matcher + `hft_daemon` done; Rust paths not removed |
+| M.4 | C++ shared-memory (`shm_open`/`mmap`) metrics bridge (zero-copy) | New (C++) | [hft_cpp.md §2](roadmaps/hft_cpp.md) | Done (MetricsBlock v1, ADR-0013) |
+| M.5 | Protobuf universal schema + codegen for TS/Rust/Go/C++ | New | [schema_protobuf.md](roadmaps/schema_protobuf.md) | Done |
+| M.6 | Rust lifecycle manager spins up/monitors/restarts Go + C++ binaries | Rust | [core_rust.md](roadmaps/core_rust.md) | Done (`nglab::hub`) |
 
 **Enforcement:** all future crypto/exchange/concurrent-feed work is **Go**; all future
 ultra-low-latency/HFT-venue work is **C++**; prediction markets + EVM stay **native Rust**.
@@ -131,7 +131,7 @@ Tasks:
 ### 1.3 Market Maker Mode
 
 **Files**: new `rust/src/simulation/market_maker.rs`
-**Status**: Not implemented
+**Status**: Implemented (`rust/src/simulation/market_maker.rs`, `start_market_maker` command, `MarketMakerWidget`)
 **Impact**: Medium - Strategy diversification
 
 ```
@@ -160,7 +160,7 @@ Tasks:
 
 - [x] Define multi-leg order structures (Spread, Butterfly, Calendar) [rust/src/simulation/spreads.rs]
 - [x] Integrate spread execution logic into `MultiAssetEnv` [rust/src/simulation/multi_asset.rs]
-      **Status**: Single-leg orders only
+      **Status**: Implemented (`rust/src/simulation/spreads.rs`, `submit_spread_order` command, `ComboBuilder`)
       **Impact**: Medium - Options and spread trading
 
 ```
@@ -469,7 +469,7 @@ Tasks:
 ### 4.1 Multi-Exchange Support
 
 **Files**: new `rust/src/web/exchanges/`, `typescript/src-tauri/src/exchanges.rs`
-**Status**: Polymarket only
+**Status**: Implemented (Binance, Kraken, Deribit, Polymarket adapters in `rust/src/web/exchanges/`; crypto venues migrating to Go)
 **Impact**: High - Broader market coverage
 
 ```
@@ -648,7 +648,7 @@ Tasks:
   - [ ] Performance metrics summary
 [x] Implement model comparison view
   - [x] Side-by-side metrics
-  - [ ] Architecture differences
+  - [x] Architecture differences
   - [ ] Training data differences
 [x] Add model deployment controls
   - [x] Set active inference model
@@ -854,7 +854,7 @@ Tasks:
 ### 6.4 Scenario Analysis Engine
 
 **Files**: new `rust/src/simulation/scenarios.rs`, `typescript/src/components/scenarios/`
-**Status**: Not implemented
+**Status**: Implemented (ScenarioBuilder runs the Rust engine through the `run_scenario` command)
 **Impact**: Medium - Risk analysis
 
 ```
@@ -945,7 +945,7 @@ Tasks:
 - [ ] Portfolio optimization UI (3.3)
 - [ ] Alternative data sources (4.2)
 - [ ] Feature engineering UI (5.3)
-- [ ] Scenario analysis engine (6.4)
+- [x] Scenario analysis engine (6.4)
 
 ---
 
@@ -953,16 +953,16 @@ Tasks:
 
 These improvements can be implemented quickly with high value:
 
-1. **Add Heikin-Ashi chart type** - Simple transformation of existing candle data
-2. **Implement price alerts** - Basic threshold checking on price updates
-3. **Add trade tape to terminal** - Display recent trades from orderbook
+1. **[x] Add Heikin-Ashi chart type** - Simple transformation of existing candle data
+2. **Implement price alerts** - Basic threshold checking on price updates (partial: alerts can be created; nothing evaluates them yet)
+3. **[x] Add trade tape to terminal** - Display recent trades from orderbook
 4. **[x] Create position P&L column** - Real-time unrealized P&L calculation
-5. **Add timeframe selector** - Switch between candle intervals
-6. **Implement chart crosshair** - Coordinated cursor across charts
-7. **Add model list dropdown** - Simple UI for model selection
-8. **Create backtest date picker** - Date range input component
+5. **[x] Add timeframe selector** - Switch between candle intervals
+6. **Implement chart crosshair** - Coordinated cursor across charts (partial: per-chart crosshair; no cross-chart sync)
+7. **[x] Add model list dropdown** - Simple UI for model selection
+8. **[x] Create backtest date picker** - Date range input component
 9. **[x] Add export to CSV button** - Download trade history (Implemented for Positions)
-10. **Implement dark/light theme toggle** - CSS variable switching
+10. **[x] Implement dark/light theme toggle** - CSS variable switching
 
 ---
 
@@ -1693,11 +1693,11 @@ Tasks:
   - Add code patterns and conventions
   - Include troubleshooting section
   - Document config sanitization patterns
-□ Create ARCHITECTURE.md
+[x] Create ARCHITECTURE.md
   - System diagrams (ASCII or Mermaid)
   - Data flow documentation
   - Component interaction descriptions
-□ Create CONTRIBUTING.md
+[x] Create CONTRIBUTING.md (at `git/CONTRIBUTING.md`)
   - Code style guidelines
   - PR process
   - Testing requirements
