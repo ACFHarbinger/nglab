@@ -14,6 +14,7 @@ import DataManagerTab from "./components/data-manager/DataManagerTab";
 import PortfolioTab from "./components/portfolio/PortfolioTab";
 import AlternativeDataTab from "./components/alternative-data/AlternativeDataTab";
 import { AccountTab } from "./components/AccountTab";
+import { HubTab } from "./components/hub/HubTab";
 import { LoginModal } from "./components/LoginModal";
 import { FavoritesTab } from "./components/FavoritesTab";
 import { useArena } from "./hooks/useArena";
@@ -45,6 +46,7 @@ import {
   Briefcase,
   Compass,
   Radio,
+  Cpu,
 } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -92,6 +94,7 @@ function App() {
     | "account"
     | "data"
     | "favorites"
+    | "hub"
   >("dashboard");
 
   const {
@@ -405,6 +408,17 @@ function App() {
             >
               <ShieldCheck size={16} /> Vault
             </button>
+            <button
+              onClick={() => setActiveTab("hub")}
+              className={clsx(
+                "flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium transition-all",
+                activeTab === "hub"
+                  ? "text-white bg-slate-800"
+                  : "text-slate-400 hover:text-white hover:bg-slate-800/50",
+              )}
+            >
+              <Cpu size={16} /> Hub
+            </button>
           </nav>
         </div>
 
@@ -659,6 +673,8 @@ function App() {
           <PricingTab />
         ) : activeTab === "vault" ? (
           <VaultTab />
+        ) : activeTab === "hub" ? (
+          <HubTab />
         ) : activeTab === "account" ? (
           <AccountTab
             isStreaming={isStreaming}
