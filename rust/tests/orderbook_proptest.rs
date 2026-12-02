@@ -24,7 +24,9 @@
 //! property draws prices from a quarter-dollar grid, where the book's tick
 //! rounding round-trips exactly. On a cent grid a float rounding bug in
 //! `OrderBook::submit_limit_order` leaves the book locked. Two ignored tests
-//! cover it: a minimal repro and the same property on a cent grid.
+//! cover it: a minimal repro and the same property on a cent grid. A third
+//! ignored test pins a quantity bug in `OrderBook::modify_order`, which is why
+//! amends are not among the generated operations.
 
 use std::collections::BTreeMap;
 
@@ -179,6 +181,30 @@ fn limit_ask_matches_resting_bid_at_same_cent_price() {
     assert_eq!(trades[0].maker_order_id, bid);
     assert_eq!(book.best_bid(), None);
     assert_eq!(book.best_ask(), None);
+}
+
+/// Minimal repro of a quantity-conservation bug in `OrderBook::modify_order`.
+///
+/// Amending a partly filled order at the same price to a total quantity below
+/// what has already filled takes the in-place path (`new_quantity <= quantity`),
+/// which overwrites `quantity` but keeps `filled`. The order keeps resting with
+/// a negative remaining quantity, and level depth and total volume go negative.
+/// Found by probing `modify_order` directly; amends stay out of the generated
+/// operations above until this is fixed.
+#[test]
+#[ignore = "bug: modify_order to a quantity below the filled amount leaves the order resting with negative remaining quantity"]
+fn modify_below_filled_quantity_keeps_depth_non_negative() {
+    let mut book = OrderBook::new();
+    let (bid, _) = book.submit_limit_order(100.0, 10.0, Side::Bid).unwrap();
+    book.submit_market_order(6.0, Side::Ask).unwrap();
+    book.modify_order(bid, 100.0, 4.0, 1);
+
+    let depth = book.bid_depth(usize::MAX);
+    assert!(
+        depth.iter().all(|&(_, qty)| qty > 0.0),
+        "non-positive bid depth after amend: {depth:?}"
+    );
+    assert!(book.total_bid_volume() >= 0.0);
 }
 
 // ---------------------------------------------------------------------------
