@@ -2,6 +2,40 @@
  * Algorithmic Execution Engine
  *
  * Provides institutional-grade execution algorithms like TWAP, VWAP, and POV.
+ *
+ * A *parent* order (for example "buy 10,000 units over the next 100 steps")
+ * is too large to send to the book in one go without moving the price. An
+ * execution algorithm slices it into small *child* market orders, one per
+ * simulation step, following a schedule:
+ *
+ * | Algorithm | Module | Slice size each step |
+ * | :-- | :-- | :-- |
+ * | TWAP | `twap` | remaining quantity / remaining steps, +/-10% jitter |
+ * | VWAP | `vwap` | total quantity x this step's share of a volume profile |
+ * | POV | `pov` | participation rate x observed market volume |
+ * | IS | `is` | Almgren-Chriss style `sinh` curve, tilted by urgency |
+ *
+ * `analytics` measures the result (VWAP, implementation shortfall, slippage
+ * against the arrival price).
+ *
+ * # Lifecycle
+ *
+ * `AlgoManager::submit` turns an `AlgoType` plus `AlgoParams` into an
+ * `AlgoOrder` state machine. The host environment calls `AlgoManager::step`
+ * once per simulation step; each active order sends at most one child order
+ * and the fills of all of them are returned, so the caller can book them
+ * into its own cash and positions (the algorithms only track the executed
+ * quantity). Orders whose window has ended or whose quantity is fully filled
+ * are then dropped.
+ *
+ * # Complexity
+ *
+ * For `A` active orders, `AlgoManager::step` costs `A` child-order
+ * submissions plus an O(A) pass to drop finished orders. Each submission is
+ * dominated by the book's matching cost, O(L log L + F) for `L` resting price
+ * levels and `F` fills (see the `simulation::orderbook` docs). The per-step
+ * scheduling arithmetic is O(1) for TWAP, POV and IS and O(D) for VWAP over a
+ * `D`-step profile. Per-algorithm details are in each module's docs.
  */
 
 pub mod analytics;
@@ -71,6 +105,10 @@ pub struct AlgoManager {
 
 impl AlgoManager {
     /// Submit a new algorithmic execution order.
+    ///
+    /// Missing parameters fall back to defaults: a 100-step window for TWAP,
+    /// VWAP and IS, a 10% participation rate for POV and an urgency of 0.5
+    /// for IS. VWAP always uses a flat volume profile here.
     pub fn submit(&mut self, algo_type: AlgoType, params: AlgoParams, start_step: u64) {
         let order = match algo_type {
             AlgoType::TWAP => AlgoOrder::TWAP(TwapState::new(
@@ -103,6 +141,10 @@ impl AlgoManager {
     }
 
     /// Execute one simulation step for all active algorithmic orders.
+    ///
+    /// `market_volume` is the volume traded by the market during this step;
+    /// only POV orders use it. Returns the fills of every child order sent
+    /// this step, then removes orders that are finished.
     pub fn step(
         &mut self,
         current_step: u64,

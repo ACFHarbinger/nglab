@@ -1,3 +1,22 @@
+//! Background trading agents that populate the simulated market.
+//!
+//! An `Agent` looks at the order book and returns `AgentAction`s (limit
+//! orders, market orders, cancels). Two simple strategies are provided:
+//!
+//! - `NoiseAgent` posts one small limit order per step near the mid-price,
+//!   alternating sides, to give the book some background liquidity. It uses
+//!   a deterministic counter rather than an RNG, so runs are reproducible.
+//! - `MomentumAgent` sends a small market order in the direction of the last
+//!   mid-price change, adding trend-following flow.
+//!
+//! `AgentManager::step` first collects every agent's actions against the
+//! same book state and only then executes them in agent order. Why: all
+//! agents decide on the same information, like one synchronous round, so no
+//! agent can react to another agent's orders from the same step.
+//!
+//! Known limitation: `AgentManager::step` attributes every resulting trade
+//! to the first registered agent, not to the agent whose action caused it.
+
 use crate::simulation::orderbook::{OrderBook, Side};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
