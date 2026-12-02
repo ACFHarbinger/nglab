@@ -10,15 +10,26 @@ import { useStreamingGuard } from "./useStreamingGuard";
  */
 
 /**
- * A single order in the book.
+ * A single resting order in the simulated order book, as serialized by the
+ * Rust arena (`snake_case` field names are kept verbatim from the backend).
  */
 export interface Order {
+  /** Engine-assigned order ID, unique within one simulation run. */
   id: number;
+  /** Limit price. */
   price: number;
+  /** Original order size. */
   quantity: number;
+  /** Size already matched; `quantity - filled` is still resting. */
   filled: number;
+  /** Book side: `"Bid"` (buy) or `"Ask"` (sell). */
   side: "Bid" | "Ask";
+  /**
+   * Order type as reported by the matching engine. The Rust `OrderType` enum
+   * has more variants (stop, FOK/IOC, pegged, ...) than this union lists.
+   */
   order_type: "Limit" | "Market";
+  /** Engine timestamp at which the order entered the book. */
   timestamp: number;
 }
 
@@ -26,25 +37,38 @@ export interface Order {
  * A price level in the book, containing multiple orders.
  */
 export interface PriceLevel {
+  /** Price shared by every order at this level. */
   price: number;
+  /** Orders resting at this level, in time priority. */
   orders: Order[];
+  /** Sum of the remaining quantity of `orders`. */
   total_quantity: number;
 }
 
 /**
  * Snapshot of the current state of the order book.
+ *
+ * Both sides arrive as plain objects keyed by the engine's integer price tick
+ * (price multiplied by the book's precision, serialized as a string). Because
+ * JavaScript iterates integer-like keys in ascending numeric order, key order
+ * is not the book's priority order: consumers that need best-first ordering
+ * must sort `Object.values(...)` by `price` themselves.
  */
 export interface OrderBook {
-  /** Bids ordered by price (highest first) */
+  /** Bid levels keyed by price tick; sort by `price` descending for best-first. */
   bids: Record<string, PriceLevel>;
-  /** Asks ordered by price (lowest first) */
+  /** Ask levels keyed by price tick; sort by `price` ascending for best-first. */
   asks: Record<string, PriceLevel>;
   /** Server-side timestamp */
   timestamp: number;
 }
 
 /**
- * Real-time update emitted by the Tauri backend.
+ * Payload of the `arena-update` Tauri event.
+ *
+ * Emitted by the `start_simulation` loop (`typescript/src-tauri/src/commands/simulation.rs`)
+ * roughly every 100 ms while the simulation runs. Mirrors the Rust
+ * `ArenaUpdate` struct in `typescript/src-tauri/src/state.rs`.
  */
 export interface ArenaUpdate {
   /** Current simulation step */
@@ -61,7 +85,11 @@ export interface ArenaUpdate {
   current_var: number;
   /** Current orderbook state */
   orderbook: OrderBook;
-  /** Active algorithmic execution orders */
+  /**
+   * Active algorithmic execution orders. Each entry is a serde externally
+   * tagged enum: a single-key object such as `{ TWAP: { total_quantity,
+   * executed_quantity, start_step, end_step, side } }`.
+   */
   algo_orders: any[];
   /** Current position */
   position: number;
@@ -82,20 +110,45 @@ export interface ArenaUpdate {
 /**
  * Custom hook to manage real-time arena state and simulation controls.
  *
- * Listens for 'arena-update' events from the Tauri backend and maintains
+ * Listens for `arena-update` events from the Tauri backend and maintains
  * state for the latest update, tick history, and simulation status.
+ * Simulation control goes through the `start_simulation` and
+ * `stop_simulation` Tauri commands.
  *
- * **Streaming Guard**: This hook respects the global streaming control.
- * If global streaming is disabled, `start()` will be a no-op and any
- * running simulation will be automatically stopped.
+ * **Streaming Guard**: This hook respects the global streaming control
+ * (see {@link useStreamingGuard}). While streaming is gated (master toggle
+ * off or user logged out) no event listener is registered, `start()` is a
+ * no-op, and a simulation this hook started is stopped automatically.
  *
- * @returns {object} An object containing:
- * - `data`: The latest `ArenaUpdate` or `null`.
- * - `history`: An array of the last 200 `ArenaUpdate` snapshots.
- * - `isRunning`: Boolean indicating if if the simulation is active.
- * - `start`: Function to start the simulation.
- * - `stop`: Function to stop the simulation.
- * - `isGlobalStreamingEnabled`: Whether global streaming is enabled.
+ * Each component that calls `useArena()` gets its own listener and its own
+ * `isRunning` flag. `isRunning` only reflects `start()`/`stop()` calls made
+ * through that hook instance, not simulations started elsewhere.
+ *
+ * @returns An object containing:
+ * - `data`: The latest `ArenaUpdate`, or `null` before the first event.
+ * - `history`: Rolling window of the last 200 `ArenaUpdate` snapshots (about
+ *   20 s at the backend's ~100 ms emit interval), oldest first.
+ * - `isRunning`: Whether this hook instance has a simulation running.
+ * - `start`: Starts the backend simulation (no-op while streaming is gated).
+ * - `stop`: Stops the backend simulation.
+ * - `isGlobalStreamingEnabled`: Current state of the global streaming toggle.
+ *
+ * @example
+ * ```tsx
+ * function SimulationPanel() {
+ *   const { data, history, isRunning, start, stop } = useArena();
+ *
+ *   return (
+ *     <div>
+ *       <button onClick={isRunning ? stop : start}>
+ *         {isRunning ? "Stop" : "Start"} simulation
+ *       </button>
+ *       <p>Step {data?.step ?? 0}, mid {data?.price.toFixed(3) ?? "-"}</p>
+ *       <PriceChart data={history} />
+ *     </div>
+ *   );
+ * }
+ * ```
  */
 export function useArena() {
   const [data, setData] = useState<ArenaUpdate | null>(null);

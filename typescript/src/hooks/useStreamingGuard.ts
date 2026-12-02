@@ -26,6 +26,15 @@ export interface StreamingGuardResult {
  * Use this hook in any data streaming hook to gate operations based on
  * the global streaming control and login status.
  *
+ * Unlike `useStreaming()`, which throws outside a `StreamingProvider`, this
+ * hook tolerates a missing provider: it then returns all-`false` values
+ * (streaming disabled, logged out) and warns in development builds. That
+ * keeps widgets renderable in isolation, for example in unit tests.
+ *
+ * The values are read from React context, so consumers re-render whenever
+ * the toggle or login state changes; put `canStream` in effect dependency
+ * arrays to start or stop work reactively (as `useArena` does).
+ *
  * @returns Object containing:
  * - `canStream`: Boolean indicating if streaming operations should proceed
  * - `isGlobalStreamingEnabled`: Current state of the global toggle
@@ -45,6 +54,15 @@ export interface StreamingGuardResult {
  *     }
  *     // ... streaming logic
  *   }, [canStream, isLoggedIn]);
+ * }
+ * ```
+ *
+ * @example
+ * ```tsx
+ * // Status badge, as used by the dashboard widgets.
+ * function LiveBadge() {
+ *   const { canStream, isLoggedIn } = useStreamingGuard();
+ *   return <span>{canStream ? "LIVE" : !isLoggedIn ? "LOGIN REQ" : "GATED"}</span>;
  * }
  * ```
  */
