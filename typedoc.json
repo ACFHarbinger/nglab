@@ -1,0 +1,37 @@
+{
+    "$schema": "https://typedoc.org/schema.json",
+    "name": "NGLab Frontend API",
+    "tsconfig": "typescript/tsconfig.json",
+    "entryPointStrategy": "expand",
+    "entryPoints": [
+        "typescript/src/hooks",
+        "typescript/src/components"
+    ],
+    "exclude": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.spec.ts",
+        "**/*.spec.tsx",
+        "**/__tests__/**",
+        "**/__mocks__/**"
+    ],
+    "out": "target/typedoc",
+    "readme": "none",
+    "excludePrivate": true,
+    "excludeExternals": true,
+    "externalSymbolLinkMappings": {
+        "@types/react": {
+            "*": "https://react.dev/reference/react"
+        }
+    },
+    "categorizeByGroup": true,
+    "sort": [
+        "kind",
+        "instance-first",
+        "alphabetical"
+    ],
+    "skipErrorChecking": true,
+    "validation": {
+        "notExported": false
+    }
+}

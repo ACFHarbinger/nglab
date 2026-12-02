@@ -1,0 +1,98 @@
+# cargo-deny configuration for the NGLab Cargo workspace (rust/ + typescript/src-tauri/).
+#
+# Run locally:   cargo deny check
+# Run in CI:     .github/workflows/cargo-deny.yml
+# Reference:     https://embarkstudios.github.io/cargo-deny/
+#
+# The project itself is AGPL-3.0-only, so every dependency license must be
+# compatible with distributing the combined work under the AGPL.
+
+[graph]
+# Check the whole graph, including optional feature deps (python, tui, logging),
+# so that enabling a feature never pulls in an unvetted crate.
+all-features = true
+no-default-features = false
+
+[output]
+feature-depth = 1
+
+# ---------------------------------------------------------------------------
+# Security advisories (RustSec)
+# ---------------------------------------------------------------------------
+[advisories]
+version = 2
+db-path = "$CARGO_HOME/advisory-dbs"
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# Vulnerability advisories are always errors in version 2. Yanked crates are
+# flagged but do not fail the build (they still resolve from the lockfile).
+yanked = "warn"
+# Every ignored advisory MUST carry a reason and a tracking note. Prefer
+# upgrading over ignoring.
+ignore = []
+
+# ---------------------------------------------------------------------------
+# Licenses
+# ---------------------------------------------------------------------------
+[licenses]
+version = 2
+confidence-threshold = 0.93
+# Permissive and weak-copyleft licenses that are compatible with AGPL-3.0-only.
+# Do NOT add GPL-2.0-only, SSPL, BUSL, Commons-Clause or other licenses that
+# are incompatible with (or more restrictive than) the AGPL.
+allow = [
+    "AGPL-3.0-only",                # NGLab's own workspace crates
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "Unlicense",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "CDLA-Permissive-2.0",          # webpki-root-certs / webpki-roots (Mozilla CA data)
+    "MPL-2.0",                      # file-level weak copyleft; GPL-family compatible (MPL-2.0 §3.3)
+]
+exceptions = []
+
+[licenses.private]
+# Our own crates are AGPL-3.0-only and covered by the allow list above.
+ignore = false
+registries = []
+
+# ---------------------------------------------------------------------------
+# Bans: duplicate versions and forbidden crates
+# ---------------------------------------------------------------------------
+[bans]
+# The Tauri + rerun graphs carry several unavoidable duplicate majors
+# (windows-sys, thiserror 1/2, rand 0.8/0.9, …). Report them but do not fail.
+multiple-versions = "warn"
+# `*` version requirements (including path deps without a `version`) are
+# reported as warnings, not errors. `deny` would fail on tauri-app's
+# `nglab = { path = "../../rust" }`: `allow-wildcard-paths` only exempts
+# *private* crates, and tauri-app has no `publish = false`. Side effect: a real
+# registry `*` requirement now only warns, so review the `wildcard` warnings.
+# TODO: flip back to "deny" once typescript/src-tauri/Cargo.toml sets
+# `publish = false` in [package] (then `cargo deny check bans` passes with deny).
+wildcards = "warn"
+allow-wildcard-paths = true
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+# ---------------------------------------------------------------------------
+# Sources: only crates.io, no git dependencies
+# ---------------------------------------------------------------------------
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

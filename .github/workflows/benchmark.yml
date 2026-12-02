@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   benchmark:
     runs-on: ubuntu-latest
@@ -57,18 +63,59 @@ jobs:
           name: benchmark-baseline
           path: benchmark_result.json
 
+  # Criterion benchmarks of the Rust core (rust/benchmarks/: orderbook, arena,
+  # trading env). On pull requests the base commit is benchmarked first and
+  # saved as the `main` baseline, so the PR run prints per-benchmark changes.
+  # `--bench '*'` selects only the [[bench]] targets: the lib's libtest harness
+  # would reject Criterion's flags (`Unrecognized option: 'save-baseline'`).
+  criterion:
+    name: Rust Criterion Benchmarks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      # A base commit that does not build (or lacks the benchmarks) must not
+      # fail the PR: the step is allowed to fail, and the EXIT trap restores
+      # the PR commit even when cargo aborts mid-step. `--force` discards
+      # tracked files dirtied at the base (e.g. a rewritten Cargo.lock), which
+      # would otherwise block or leak into the checkout.
+      - name: Benchmark base commit (baseline)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          trap 'git checkout --quiet --force "$GITHUB_SHA"' EXIT
+          git checkout --quiet "$BASE_SHA"
+          cargo bench -p nglab --bench '*' -- --save-baseline main
+
+      # `--baseline-lenient` skips benchmarks without a `main` baseline (new
+      # on this PR, or the base commit failed to build). The forced checkout
+      # is a no-op safety net that guarantees the PR commit is measured.
       - name: Compare with main
         if: github.event_name == 'pull_request'
         run: |
-          git fetch origin main
-          git checkout origin/main
-          cd rust
-          cargo bench -- --save-baseline main
-          git checkout -
-          cargo bench -- --baseline main
+          git checkout --quiet --force "$GITHUB_SHA"
+          cargo bench -p nglab --bench '*' -- --baseline-lenient main
+
+      - name: Run benchmarks
+        if: github.event_name != 'pull_request'
+        run: cargo bench -p nglab --bench '*'
 
       - name: Upload results
         uses: actions/upload-artifact@v7
         with:
           name: benchmark-results
-          path: rust/target/criterion/
+          path: target/criterion/

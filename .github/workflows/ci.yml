@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -24,44 +27,54 @@ jobs:
         with:
           files: ./python-coverage.xml
           flags: python
+          codecov_yml_path: git/codecov.yaml
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   rust-coverage:
+    name: Rust Coverage (tarpaulin)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      # The nglab crate needs OpenSSL (native-tls, SQLCipher); the GTK/WebKit
+      # stack is only required by the Tauri crate, which is not measured here.
       - name: Install System Dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            pkg-config \
-            libssl-dev \
-            libglib2.0-dev \
-            libgtk-3-dev \
-            libsoup-3.0-dev \
-            libwebkit2gtk-4.1-dev \
-            libappindicator3-dev \
-            librsvg2-dev
+          sudo apt-get install -y pkg-config libssl-dev
 
-      # Add this step to install the tool
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
       - name: Install Tarpaulin
-        run: cargo install cargo-tarpaulin
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-tarpaulin
 
+      # Unit tests (lib) + integration tests (rust/tests/) of the core crate.
       - name: Run Rust Coverage
-        run: cargo tarpaulin --out Xml --output-dir target/tarpaulin
-        
+        run: >-
+          cargo tarpaulin -p nglab --lib --tests
+          --out Xml --output-dir target/tarpaulin
+          --timeout 300
+
       - name: Upload Rust Coverage
         uses: codecov/codecov-action@v7
         with:
           files: ./target/tarpaulin/cobertura.xml
           flags: rust
+          codecov_yml_path: git/codecov.yaml
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   typescript-coverage:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: "20"
       - name: Run Vitest Coverage
@@ -74,6 +87,8 @@ jobs:
         with:
           files: ./typescript/coverage/clover.xml
           flags: typescript
+          codecov_yml_path: git/codecov.yaml
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   python-ci:
     name: Python CI
@@ -138,6 +153,70 @@ jobs:
           cargo check --all-features
           cargo clippy --all-features --workspace -- -D warnings
 
+  # Every public item of the core crate must be documented. `lib.rs` already
+  # sets `#![warn(missing_docs)]`; an in-source lint level overrides a
+  # command-line `-D missing_docs`, so the gate counts the lint's diagnostics
+  # instead (which also keeps build scripts out of scope).
+  # Only the default feature set is checked: public items behind the
+  # `python`, `tui` and `logging` features are not gated.
+  rust-missing-docs:
+    name: Rust missing_docs gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Deny missing_docs in the nglab library
+        run: |
+          cargo check -p nglab --lib --message-format=json > "$RUNNER_TEMP/check.json"
+          jq -r '
+            select(.reason == "compiler-message"
+                   and .target.name == "nglab"
+                   and .message.code.code == "missing_docs")
+            | .message as $m
+            | ($m.spans[] | select(.is_primary)) as $s
+            | "::error file=\($s.file_name),line=\($s.line_start),col=\($s.column_start),title=missing_docs::\($m.message)"
+          ' "$RUNNER_TEMP/check.json" > "$RUNNER_TEMP/missing_docs.txt"
+          count=$(wc -l < "$RUNNER_TEMP/missing_docs.txt")
+          if [ "$count" -ne 0 ]; then
+            cat "$RUNNER_TEMP/missing_docs.txt"
+            echo "::error title=missing_docs::$count undocumented public item(s) in the nglab crate"
+            exit 1
+          fi
+          echo "nglab: no missing_docs warnings"
+
+  # Criterion benchmarks must keep compiling; they are run (and compared
+  # against main) by benchmark.yml.
+  rust-bench:
+    name: Rust Benchmarks (build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libssl-dev
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Criterion Benchmarks
+        run: cargo bench -p nglab --no-run
+
   typescript-ci:
     name: TypeScript CI
     runs-on: ubuntu-latest
@@ -160,3 +239,140 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+  # TypeScript API docs (hooks + components) from the root typedoc.json.
+  typedoc:
+    name: TypeScript Docs (typedoc)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          CYPRESS_INSTALL_BINARY: "0"
+
+      - name: Build typedoc
+        run: npx --yes typedoc
+
+      - name: Upload typedoc site
+        uses: actions/upload-artifact@v7
+        with:
+          name: typedoc
+          path: target/typedoc
+          retention-days: 7
+
+  go-ci:
+    name: Go CI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./go
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: |
+            go/go.mod
+            go/go.sum
+
+      - name: gofmt
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "::error title=gofmt::run gofmt -w on the files below"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test (race detector)
+        run: go test -race ./...
+
+  cpp-ci:
+    name: C++ CI (${{ matrix.build_type }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v7
+
+      # -march=native is disabled so the build does not depend on the runner CPU.
+      # The micro-benchmarks are compile-checked as soon as their source exists:
+      # NGLAB_BUILD_BENCH references cpp/tests/bench_hft.cpp, which is not in
+      # the tree yet, and CMake refuses to configure a target without sources.
+      - name: Configure
+        env:
+          BUILD_TYPE: ${{ matrix.build_type }}
+        run: |
+          bench=OFF
+          if [ -f cpp/tests/bench_hft.cpp ]; then bench=ON; fi
+          cmake -S cpp -B build/cpp \
+            -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
+            -DNGLAB_BUILD_TESTS=ON \
+            -DNGLAB_BUILD_BENCH="$bench" \
+            -DNGLAB_NATIVE_ARCH=OFF \
+            "-DCMAKE_CXX_FLAGS=-Wall -Wextra"
+
+      - name: Build
+        run: cmake --build build/cpp -j "$(nproc)"
+
+      - name: Test
+        run: ctest --test-dir build/cpp --output-on-failure
+
+  # Generated Protobuf code must match proto/. `just schema::check`
+  # (tools/schema/justfile) regenerates the committed Go + TypeScript bindings
+  # into a temp dir, diffs them, and checks the C++ POD mirror.
+  # Toolchain: protoc from PATH, else grpcio-tools via uvx (hence uv),
+  # protoc-gen-go built by the recipe from the version pinned in go/go.mod
+  # (hence Go), protoc-gen-es from the npm workspace (hence `npm ci`).
+  schema-drift:
+    name: Protobuf Schema Drift
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: |
+            go/go.mod
+            go/go.sum
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: package-lock.json
+
+      - name: Install npm dependencies
+        run: npm ci
+        env:
+          CYPRESS_INSTALL_BINARY: "0"
+
+      - name: Check generated code is up to date
+        run: just schema::check
