@@ -1,7 +1,8 @@
 /**
- * @module components/terminal/AlgoOrderWidget
- * @description Progress panel for the arena's running algorithmic execution
+ * Progress panel for the arena's running algorithmic execution
  * orders (TWAP, VWAP, POV, IS).
+ *
+ * @module components/terminal/AlgoOrderWidget
  */
 import { Activity, Play, CheckCircle, BarChart3 } from "lucide-react";
 

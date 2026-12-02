@@ -1,7 +1,8 @@
 /**
- * @module hooks/usePaperTrading
- * @description React hook for the virtual (paper) trading account kept by
+ * React hook for the virtual (paper) trading account kept by
  * the Rust backend: account snapshot, paper-mode toggle and account reset.
+ *
+ * @module hooks/usePaperTrading
  */
 import { useState, useEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";

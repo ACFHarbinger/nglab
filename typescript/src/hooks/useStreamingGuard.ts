@@ -1,12 +1,12 @@
-import { useContext } from "react";
-import { StreamingContext } from "../context/StreamingContext";
-
 /**
- * @module hooks/useStreamingGuard
- * @description Provides a reusable guard pattern for data streaming hooks.
+ * Provides a reusable guard pattern for data streaming hooks.
  * Use this in any data source hook (Kalshi, Yahoo Finance, etc.) to respect
  * the global streaming control and user login status.
+ *
+ * @module hooks/useStreamingGuard
  */
+import { useContext } from "react";
+import { StreamingContext } from "../context/StreamingContext";
 
 /**
  * Return type for the useStreamingGuard hook.

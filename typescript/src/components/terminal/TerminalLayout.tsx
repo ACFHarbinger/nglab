@@ -1,6 +1,7 @@
 /**
+ * High-fidelity trading terminal layout with chart, order book, trades, and execution form.
+ *
  * @module components/terminal/TerminalLayout
- * @description High-fidelity trading terminal layout with chart, order book, trades, and execution form.
  */
 import { useState, useEffect, useMemo } from "react";
 import clsx from "clsx";

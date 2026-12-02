@@ -1,7 +1,8 @@
 /**
- * @module components/charts/IndicatorOverlay
- * @description Floating "Indicators" menu for adding and removing technical
+ * Floating "Indicators" menu for adding and removing technical
  * indicator overlays (SMA, EMA, Bollinger Bands, RSI) on a price chart.
+ *
+ * @module components/charts/IndicatorOverlay
  */
 import { useState } from "react";
 import { Settings, X, Plus } from "lucide-react";

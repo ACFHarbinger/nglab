@@ -1,6 +1,7 @@
 /**
+ * Dashboard for monitoring virtual account state in Paper Trading mode.
+ *
  * @module components/terminal/PaperTradingDashboard
- * @description Dashboard for monitoring virtual account state in Paper Trading mode.
  */
 import React from "react";
 import { usePaperTrading } from "../../hooks/usePaperTrading";

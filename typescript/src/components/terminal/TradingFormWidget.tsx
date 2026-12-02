@@ -1,7 +1,8 @@
 /**
- * @module components/terminal/TradingFormWidget
- * @description Order entry form of the trading terminal: standard orders
+ * Order entry form of the trading terminal: standard orders
  * (limit, FOK, IOC, bracket, pegged, algorithmic) and multi-leg combo orders.
+ *
+ * @module components/terminal/TradingFormWidget
  */
 import { useState, useMemo, useEffect } from "react";
 import clsx from "clsx";

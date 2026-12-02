@@ -1,6 +1,7 @@
 /**
+ * Control and status panel for the arena's automated market maker.
+ *
  * @module components/terminal/MarketMakerWidget
- * @description Control and status panel for the arena's automated market maker.
  */
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";

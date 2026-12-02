@@ -1,7 +1,8 @@
 /**
- * @module components/charts/PriceChart
- * @description Line chart of simulated mid-price and portfolio value over
+ * Line chart of simulated mid-price and portfolio value over
  * simulation steps (rendered on the Simulation tab).
+ *
+ * @module components/charts/PriceChart
  */
 import {
   createChart,

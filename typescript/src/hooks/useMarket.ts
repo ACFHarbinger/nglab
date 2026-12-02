@@ -1,8 +1,9 @@
 /**
- * @module hooks/useMarket
- * @description React hook for market search, one-off market data and live
+ * React hook for market search, one-off market data and live
  * price streaming on whichever exchange is currently active (see
  * `useExchange`).
+ *
+ * @module hooks/useMarket
  */
 import { useState, useCallback, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";

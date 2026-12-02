@@ -1,7 +1,8 @@
 /**
- * @module components/terminal/OrderBookWidget
- * @description Vertical limit order book for the trading terminal, with a
+ * Vertical limit order book for the trading terminal, with a
  * list view and a cumulative depth view.
+ *
+ * @module components/terminal/OrderBookWidget
  */
 import { useMemo, useState } from "react";
 import { List, BarChart2 } from "lucide-react";

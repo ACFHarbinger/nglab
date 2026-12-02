@@ -1,10 +1,10 @@
+/**
+ * Manages user's favorite markets with secure Vault persistence.
+ *
+ * @module hooks/useFavorites
+ */
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
-
-/**
- * @module hooks/useFavorites
- * @description Manages user's favorite markets with secure Vault persistence.
- */
 
 /**
  * A market the user has starred. Persisted (encrypted) in the backend Vault.

@@ -1,13 +1,13 @@
+/**
+ * Provides a React hook for managing the real-time trading arena simulation.
+ * Respects the global streaming control - simulation will not start if streaming is disabled.
+ *
+ * @module hooks/useArena
+ */
 import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useStreamingGuard } from "./useStreamingGuard";
-
-/**
- * @module hooks/useArena
- * @description Provides a React hook for managing the real-time trading arena simulation.
- * Respects the global streaming control - simulation will not start if streaming is disabled.
- */
 
 /**
  * A single resting order in the simulated order book, as serialized by the

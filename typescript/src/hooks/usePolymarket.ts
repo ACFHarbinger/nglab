@@ -1,13 +1,13 @@
+/**
+ * Provides a React hook for interacting with Polymarket real-time price streams.
+ * Respects the global streaming control - streams will not start if streaming is disabled.
+ *
+ * @module hooks/usePolymarket
+ */
 import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useStreaming, StreamingStats } from "../context/StreamingContext";
-
-/**
- * @module hooks/usePolymarket
- * @description Provides a React hook for interacting with Polymarket real-time price streams.
- * Respects the global streaming control - streams will not start if streaming is disabled.
- */
 
 /**
  * One tradable outcome of a Polymarket market.

@@ -1,7 +1,8 @@
 /**
- * @module components/terminal/TerminalChart
- * @description Main price chart of the trading terminal (area or candles)
+ * Main price chart of the trading terminal (area or candles)
  * with technical indicator overlays, built on Lightweight Charts.
+ *
+ * @module components/terminal/TerminalChart
  */
 import {
   createChart,

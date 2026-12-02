@@ -1,6 +1,7 @@
 /**
+ * Horizontal bar showing the bid/ask volume split of the order book.
+ *
  * @module components/terminal/ImbalanceIndicator
- * @description Horizontal bar showing the bid/ask volume split of the order book.
  */
 
 /**

@@ -1,7 +1,8 @@
 /**
- * @module components/charts/DepthChart
- * @description Dependency-free SVG market-depth chart (cumulative bid/ask
+ * Dependency-free SVG market-depth chart (cumulative bid/ask
  * volume against price).
+ *
+ * @module components/charts/DepthChart
  */
 import { useMemo } from "react";
 

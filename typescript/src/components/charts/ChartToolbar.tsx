@@ -1,7 +1,8 @@
 /**
- * @module components/charts/ChartToolbar
- * @description Floating toolbar for picking the chart style and candle
+ * Floating toolbar for picking the chart style and candle
  * timeframe of the terminal price chart.
+ *
+ * @module components/charts/ChartToolbar
  */
 import { useState } from "react";
 import clsx from "clsx";

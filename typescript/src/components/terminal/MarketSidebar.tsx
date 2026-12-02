@@ -1,7 +1,8 @@
 /**
- * @module components/terminal/MarketSidebar
- * @description Searchable, filterable market list for switching the terminal
+ * Searchable, filterable market list for switching the terminal
  * between markets, with exchange selection and favorite toggles.
+ *
+ * @module components/terminal/MarketSidebar
  */
 import { useState, useMemo } from "react";
 import {

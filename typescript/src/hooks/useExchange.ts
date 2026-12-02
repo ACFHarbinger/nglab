@@ -1,8 +1,9 @@
 /**
- * @module hooks/useExchange
- * @description React hook exposing the backend's exchange registry: which
+ * React hook exposing the backend's exchange registry: which
  * exchange connectors exist and which one is active for market search, market
  * data and price streaming.
+ *
+ * @module hooks/useExchange
  */
 import { useState, useEffect, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
