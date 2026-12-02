@@ -1,0 +1,106 @@
+// NGLab universal schema: orders.
+//
+// Evolution is additive-only within nglab.v1 (see proto/README.md). Never
+// renumber, retype, or reuse a field number or enum value; reserve removed ones.
+//
+// The C++ hot path mirrors this message as the fixed-layout POD
+// `nglab::pod::OrderPod` in cpp/include/nglab_pod.hpp. The mapping is in
+// docs/adr/0013-polyglot-ipc-contracts.md and must be kept in lockstep.
+syntax = "proto3";
+
+package nglab.v1;
+
+option go_package = "github.com/ACFHarbinger/nglab/go/internal/pb;pb";
+
+// Order side.
+enum Side {
+  // Unset. Producers must never send it; consumers reject it.
+  SIDE_UNSPECIFIED = 0;
+  // Buy / bid.
+  SIDE_BUY = 1;
+  // Sell / ask.
+  SIDE_SELL = 2;
+}
+
+// Order type.
+enum OrderType {
+  // Unset. Producers must never send it; consumers reject it.
+  ORDER_TYPE_UNSPECIFIED = 0;
+  // Rests at `price` until filled, canceled, or expired.
+  ORDER_TYPE_LIMIT = 1;
+  // Executes immediately against the book; `price` is ignored (0).
+  ORDER_TYPE_MARKET = 2;
+  // Becomes a market order once the market trades through `stop_price`.
+  ORDER_TYPE_STOP = 3;
+  // Becomes a limit order at `price` once the market trades through `stop_price`.
+  ORDER_TYPE_STOP_LIMIT = 4;
+}
+
+// Time in force.
+enum TimeInForce {
+  // Unset. Producers must never send it; consumers reject it.
+  TIME_IN_FORCE_UNSPECIFIED = 0;
+  // Good till canceled.
+  TIME_IN_FORCE_GTC = 1;
+  // Immediate or cancel: fill what is possible now, cancel the remainder.
+  TIME_IN_FORCE_IOC = 2;
+  // Fill or kill: fill the entire quantity now or cancel all of it.
+  TIME_IN_FORCE_FOK = 3;
+  // Valid until the end of the venue's trading day.
+  TIME_IN_FORCE_DAY = 4;
+  // Good till canceled, maker only: rejected instead of taking liquidity.
+  TIME_IN_FORCE_POST_ONLY = 5;
+}
+
+// Order lifecycle status.
+enum OrderStatus {
+  // Unset. Producers must never send it; consumers reject it.
+  ORDER_STATUS_UNSPECIFIED = 0;
+  // Created locally, not yet acknowledged by the venue.
+  ORDER_STATUS_PENDING_NEW = 1;
+  // Acknowledged and working on the venue, nothing filled.
+  ORDER_STATUS_NEW = 2;
+  // Working, 0 < filled_qty < qty.
+  ORDER_STATUS_PARTIALLY_FILLED = 3;
+  // Terminal: filled_qty == qty.
+  ORDER_STATUS_FILLED = 4;
+  // Cancel requested, not yet acknowledged.
+  ORDER_STATUS_PENDING_CANCEL = 5;
+  // Terminal: canceled (possibly after partial fills).
+  ORDER_STATUS_CANCELED = 6;
+  // Terminal: rejected by the venue or a local risk check.
+  ORDER_STATUS_REJECTED = 7;
+  // Terminal: expired by time in force.
+  ORDER_STATUS_EXPIRED = 8;
+}
+
+// An order and its current execution state. Every Order frame is a full
+// snapshot (not a delta): consumers replace their copy keyed by (venue, id).
+message Order {
+  // Venue/engine-assigned numeric order id, unique per venue. 0 = not yet assigned.
+  uint64 id = 1;
+  // Caller-assigned idempotency key (at most 40 UTF-8 bytes so it fits the C++ POD).
+  string client_id = 2;
+  // Instrument, canonical upper-case BASE-QUOTE form (e.g. "BTC-USDT"), at most 24 bytes.
+  string symbol = 3;
+  // Lower-case venue identifier (e.g. "binance", "hft-sim"), at most 16 bytes.
+  string venue = 4;
+  // Buy or sell.
+  Side side = 5;
+  // Limit, market, stop, or stop-limit.
+  OrderType order_type = 6;
+  // Time in force.
+  TimeInForce time_in_force = 7;
+  // Limit price in quote currency. 0 for MARKET and STOP orders.
+  double price = 8;
+  // Total order quantity in base units. Always > 0.
+  double qty = 9;
+  // Cumulative filled quantity in base units, 0 <= filled_qty <= qty.
+  double filled_qty = 10;
+  // Current lifecycle status.
+  OrderStatus status = 11;
+  // Time of the last state change, nanoseconds since the Unix epoch (UTC).
+  int64 ts_nanos = 12;
+  // Trigger price for STOP and STOP_LIMIT orders; 0 otherwise.
+  double stop_price = 13;
+}
