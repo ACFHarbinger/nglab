@@ -65,6 +65,8 @@ pub mod logging;
 pub mod metrics;
 pub mod models;
 pub mod moon;
+/// Generated `nglab.v1` Protobuf types (from `proto/`) and the loopback frame codec.
+pub mod pb;
 pub mod security;
 pub mod simulation;
 pub mod utils;
