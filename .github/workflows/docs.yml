@@ -19,18 +19,20 @@ jobs:
 
       # --- TypeScript Docs ---
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '20'
           cache: 'npm'
-          cache-dependency-path: typescript/package-lock.json
+          # npm workspaces: the lockfile lives at the repo root
+          cache-dependency-path: package-lock.json
 
       - name: Build TypeScript Docs
         run: |
-          cd typescript
           npm ci
-          npx typedoc
-        # Output is in typescript/docs according to typedoc.json
+          npx --yes typedoc
+        env:
+          CYPRESS_INSTALL_BINARY: "0"
+        # Output is in target/typedoc according to the root typedoc.json
 
       # --- Rust Docs ---
       - name: Setup Rust
@@ -40,7 +42,7 @@ jobs:
         run: |
           cd rust
           cargo doc --no-deps --document-private-items
-        # Output is in rust/target/doc
+        # Output is in target/doc (the Cargo workspace root is the repo root)
 
       # --- Python Docs ---
       - name: Setup uv
@@ -61,11 +63,11 @@ jobs:
           
           # Copy TypeScript docs
           mkdir -p public_docs/typescript
-          cp -R typescript/docs/* public_docs/typescript/
-          
+          cp -R target/typedoc/* public_docs/typescript/
+
           # Copy Rust docs
           mkdir -p public_docs/rust
-          cp -R rust/target/doc/* public_docs/rust/
+          cp -R target/doc/* public_docs/rust/
           
           # Copy Python docs
           mkdir -p public_docs/python
@@ -150,6 +152,6 @@ jobs:
       - name: Deploy to GitHub Pages
         uses: peaceiris/actions-gh-pages@v4
         with:
-          github_token: \${{ secrets.GITHUB_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./public_docs
           force_orphan: true
