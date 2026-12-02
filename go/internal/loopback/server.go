@@ -1,50 +1,251 @@
-// Package loopback implements the local IPC bridge from the Go Crypto Daemon to
-// the Rust backend.
-//
-// Transport rule (see moon/roadmaps/crypto_go.md §2): a loopback TCP server on
-// 127.0.0.1:<dynamic port>. Frames are length-prefixed (4-byte big-endian
-// length + payload). The payload will carry serialized Protobuf Tick / balance
-// messages once the schema lands; for now it is an opaque byte slice so the
-// framing can be tested independently.
 package loopback
 
 import (
 	"context"
-	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/ACFHarbinger/nglab/go/internal/pb"
 )
 
-// Server is the loopback bridge. It binds a single 127.0.0.1 port and streams
-// length-prefixed frames to the connected Rust reader.
-type Server struct {
-	port int
+const (
+	// BindHost is the only host the bridge binds (ADR-0013 §2): IPv4
+	// loopback. 0.0.0.0, ::, localhost and every other address are refused.
+	BindHost = "127.0.0.1"
+
+	// DefaultHeartbeatInterval is the heartbeat cadence required by ADR-0013.
+	DefaultHeartbeatInterval = time.Second
+
+	// DefaultWriteTimeout bounds a single frame write. A reader that does not
+	// drain the socket for this long is disconnected (ADR-0013 §2).
+	DefaultWriteTimeout = 5 * time.Second
+
+	// DefaultDaemonName is the Heartbeat.daemon value.
+	DefaultDaemonName = "crypto-daemon"
+
+	// DefaultVersion is the Heartbeat.version value when WithVersion is not
+	// given.
+	DefaultVersion = "0.0.0-dev"
+)
+
+var (
+	// ErrNotLoopback is returned by Listen and Run when the bind host is not
+	// exactly 127.0.0.1. Nothing is bound.
+	ErrNotLoopback = errors.New("loopback: bind host must be 127.0.0.1")
+
+	// ErrInvalidPort is returned by Listen and Run for a port outside
+	// 0..65535. Nothing is bound.
+	ErrInvalidPort = errors.New("loopback: port out of range")
+)
+
+// Option configures a Server.
+type Option func(*Server)
+
+// WithHost sets the bind host. Listen refuses every value other than
+// 127.0.0.1 with ErrNotLoopback, before binding anything. The option exists so
+// that a host read from configuration is validated instead of trusted.
+func WithHost(host string) Option {
+	return func(s *Server) { s.host = host }
 }
 
-// NewServer returns a loopback Server that will bind 127.0.0.1:port.
-func NewServer(port int) *Server {
-	return &Server{port: port}
-}
-
-// Addr is the loopback address the server binds. Never 0.0.0.0.
-func (s *Server) Addr() string {
-	return fmt.Sprintf("127.0.0.1:%d", s.port)
-}
-
-// Run binds the loopback listener and serves until ctx is cancelled.
-func (s *Server) Run(ctx context.Context) error {
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", s.Addr())
-	if err != nil {
-		return fmt.Errorf("loopback: bind %s: %w", s.Addr(), err)
+// WithHeartbeatInterval sets the heartbeat cadence (default 1 s, as ADR-0013
+// requires; shorter intervals are for tests). Values <= 0 are ignored.
+func WithHeartbeatInterval(d time.Duration) Option {
+	return func(s *Server) {
+		if d > 0 {
+			s.heartbeatInterval = d
+		}
 	}
-	defer ln.Close()
+}
 
-	// Unblock Accept on shutdown.
+// WithWriteTimeout sets the per-write deadline (default 5 s). When a write
+// does not complete in time the reader connection is closed. Values <= 0 are
+// ignored.
+func WithWriteTimeout(d time.Duration) Option {
+	return func(s *Server) {
+		if d > 0 {
+			s.writeTimeout = d
+		}
+	}
+}
+
+// WithDaemonName sets Heartbeat.daemon (default "crypto-daemon").
+func WithDaemonName(name string) Option {
+	return func(s *Server) { s.daemon = name }
+}
+
+// WithVersion sets Heartbeat.version, the daemon build version.
+func WithVersion(version string) Option {
+	return func(s *Server) { s.version = version }
+}
+
+// WithLogger sets the structured logger (default: discard all records).
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Server) {
+		if l != nil {
+			s.log = l
+		}
+	}
+}
+
+// Stats is a snapshot of the server counters. All counters are cumulative
+// since NewServer.
+type Stats struct {
+	// Connections is the number of reader connections accepted.
+	Connections uint64
+	// HeartbeatsSent is the number of Heartbeat frames written.
+	HeartbeatsSent uint64
+	// FramesSent is the number of data frames (from the frames channel)
+	// written.
+	FramesSent uint64
+	// FramesDropped is the number of data frames taken from the frames
+	// channel but not delivered: nil frames, frames with no payload, Heartbeat
+	// payloads (the server owns the heartbeat sequence), frames that fail to
+	// encode (larger than MaxFrameLen, invalid UTF-8), and the frame being
+	// written when a write failed.
+	FramesDropped uint64
+}
+
+// Server is the loopback bridge. It binds 127.0.0.1:<port> and streams
+// length-prefixed nglab.v1.Frame messages to one reader at a time.
+//
+// Connection policy: the newest connection wins (ADR-0013 §2). When a reader
+// connects while another is being served, the old connection is closed and the
+// new one is served. Each connection starts with Heartbeat seq 1. Bytes sent by
+// the reader are discarded; a reader that closes or half-closes its side is
+// treated as gone and its connection is closed.
+//
+// Back-pressure: the server takes a frame from the frames channel only while a
+// reader is connected, and writes it with a deadline (WithWriteTimeout). It
+// never drains the channel with no reader; the producer side bounds the queue
+// (feeds.Dispatcher keeps the newest frames and drops the oldest).
+type Server struct {
+	port              int
+	host              string
+	frames            <-chan *pb.Frame
+	heartbeatInterval time.Duration
+	writeTimeout      time.Duration
+	daemon            string
+	version           string
+	log               *slog.Logger
+
+	mu        sync.Mutex
+	ln        net.Listener // bound by Listen, taken over by Serve
+	boundAddr string
+	started   bool // Listen succeeded once; the server is single-use
+
+	connections atomic.Uint64
+	heartbeats  atomic.Uint64
+	sent        atomic.Uint64
+	dropped     atomic.Uint64
+}
+
+// NewServer returns a Server for 127.0.0.1:port that streams the frames
+// received on frames. Port 0 binds an ephemeral port (tests); the daemon CLI
+// itself requires 1..65535. A nil or closed frames channel is allowed: the
+// server then sends heartbeats only. Nothing is bound until Listen or Run.
+func NewServer(port int, frames <-chan *pb.Frame, opts ...Option) *Server {
+	s := &Server{
+		port:              port,
+		host:              BindHost,
+		frames:            frames,
+		heartbeatInterval: DefaultHeartbeatInterval,
+		writeTimeout:      DefaultWriteTimeout,
+		daemon:            DefaultDaemonName,
+		version:           DefaultVersion,
+		log:               slog.New(slog.DiscardHandler),
+	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
+}
+
+// Addr returns the bridge address: the configured host:port before Listen,
+// and the address actually bound afterwards (which reveals the port chosen
+// for port 0).
+func (s *Server) Addr() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.boundAddr != "" {
+		return s.boundAddr
+	}
+	return net.JoinHostPort(s.host, strconv.Itoa(s.port))
+}
+
+// Stats returns a snapshot of the server counters. It is safe to call
+// concurrently with Serve.
+func (s *Server) Stats() Stats {
+	return Stats{
+		Connections:    s.connections.Load(),
+		HeartbeatsSent: s.heartbeats.Load(),
+		FramesSent:     s.sent.Load(),
+		FramesDropped:  s.dropped.Load(),
+	}
+}
+
+// Listen validates the address and binds the TCP listener. It refuses any
+// host other than 127.0.0.1 (ErrNotLoopback) and any port outside 0..65535
+// (ErrInvalidPort) before binding. A Server can be bound only once.
+func (s *Server) Listen() error {
+	if s.host != BindHost {
+		return fmt.Errorf("%w: refusing to bind %q", ErrNotLoopback, s.host)
+	}
+	if s.port < 0 || s.port > 65535 {
+		return fmt.Errorf("%w: %d", ErrInvalidPort, s.port)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started {
+		return errors.New("loopback: server already bound")
+	}
+	addr := net.JoinHostPort(s.host, strconv.Itoa(s.port))
+	ln, err := net.Listen("tcp4", addr)
+	if err != nil {
+		return fmt.Errorf("loopback: bind %s: %w", addr, err)
+	}
+	s.ln, s.boundAddr, s.started = ln, ln.Addr().String(), true
+	return nil
+}
+
+// Serve accepts reader connections on the listener bound by Listen and
+// streams frames to the newest one until ctx is cancelled. On cancellation it
+// closes the listener and the current connection, waits for every goroutine
+// it started, and returns nil. It returns an error if Listen has not
+// succeeded, if Serve was already called, or if Accept fails for a reason
+// other than shutdown; the listener is closed in every case.
+func (s *Server) Serve(ctx context.Context) error {
+	s.mu.Lock()
+	ln := s.ln
+	s.ln = nil // Serve owns the listener from here on
+	s.mu.Unlock()
+	if ln == nil {
+		return errors.New("loopback: Serve requires a successful Listen and may run once")
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	var closer sync.WaitGroup
+	closer.Add(1)
 	go func() {
+		defer closer.Done()
 		<-ctx.Done()
-		_ = ln.Close()
+		_ = ln.Close() // unblocks Accept
+	}()
+
+	var cur *readerConn
+	defer func() {
+		cancel()
+		closer.Wait()
+		if cur != nil {
+			cur.stop()
+		}
 	}()
 
 	for {
@@ -55,38 +256,139 @@ func (s *Server) Run(ctx context.Context) error {
 			}
 			return fmt.Errorf("loopback: accept: %w", err)
 		}
-		go s.handle(ctx, conn)
+		s.connections.Add(1)
+		if cur != nil {
+			s.log.Info("loopback: newer reader connected; closing the previous connection",
+				"old", cur.conn.RemoteAddr().String(), "new", conn.RemoteAddr().String())
+			cur.stop()
+		} else {
+			s.log.Info("loopback: reader connected", "remote", conn.RemoteAddr().String())
+		}
+		cur = s.startConn(ctx, conn)
 	}
 }
 
-// handle streams frames to a single Rust reader. Real feeds fan in here.
-func (s *Server) handle(ctx context.Context, conn net.Conn) {
-	defer conn.Close()
-	<-ctx.Done()
-}
-
-// WriteFrame writes a single length-prefixed frame (4-byte big-endian length +
-// payload) to w. This is the wire format the Rust reader consumes.
-func WriteFrame(w io.Writer, payload []byte) error {
-	var hdr [4]byte
-	binary.BigEndian.PutUint32(hdr[:], uint32(len(payload)))
-	if _, err := w.Write(hdr[:]); err != nil {
+// Run binds with Listen and then calls Serve.
+func (s *Server) Run(ctx context.Context) error {
+	if err := s.Listen(); err != nil {
 		return err
 	}
-	_, err := w.Write(payload)
-	return err
+	return s.Serve(ctx)
 }
 
-// ReadFrame reads a single length-prefixed frame written by WriteFrame.
-func ReadFrame(r io.Reader) ([]byte, error) {
-	var hdr [4]byte
-	if _, err := io.ReadFull(r, hdr[:]); err != nil {
-		return nil, err
+// readerConn is the one connection being served and the goroutines that
+// serve it.
+type readerConn struct {
+	conn   net.Conn
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// stop closes the connection and waits until all of its goroutines exit.
+func (rc *readerConn) stop() {
+	rc.cancel()
+	rc.wg.Wait()
+}
+
+// startConn serves conn with three goroutines. Any of them ending cancels the
+// connection context, which closes conn and so ends the other two:
+//   - closer: closes conn once the context is done, which unblocks a pending
+//     Read or Write immediately;
+//   - drain: discards bytes from the reader (the stream is one-way) and
+//     notices the peer closing its side;
+//   - writer: the only goroutine that writes to conn.
+func (s *Server) startConn(ctx context.Context, conn net.Conn) *readerConn {
+	cctx, cancel := context.WithCancel(ctx)
+	rc := &readerConn{conn: conn, cancel: cancel}
+	rc.wg.Add(3)
+	go func() {
+		defer rc.wg.Done()
+		<-cctx.Done()
+		_ = conn.Close()
+	}()
+	go func() {
+		defer rc.wg.Done()
+		defer cancel()
+		_, _ = io.Copy(io.Discard, conn)
+	}()
+	go func() {
+		defer rc.wg.Done()
+		defer cancel()
+		remote := conn.RemoteAddr().String()
+		if err := s.stream(cctx, conn); err != nil && cctx.Err() == nil {
+			s.log.Warn("loopback: reader connection dropped", "remote", remote, "err", err)
+			return
+		}
+		s.log.Info("loopback: reader connection closed", "remote", remote)
+	}()
+	return rc
+}
+
+// stream writes the opening heartbeat, then heartbeats on every tick and data
+// frames as they arrive, until ctx is done or a write fails.
+func (s *Server) stream(ctx context.Context, conn net.Conn) error {
+	var seq uint64
+	heartbeat := func() error {
+		seq++
+		wire, err := EncodeFrame(&pb.Frame{Payload: &pb.Frame_Heartbeat{Heartbeat: &pb.Heartbeat{
+			Daemon:  s.daemon,
+			Version: s.version,
+			Seq:     seq,
+			TsNanos: time.Now().UnixNano(),
+		}}})
+		if err != nil {
+			return fmt.Errorf("encode heartbeat: %w", err)
+		}
+		if err := s.write(conn, wire); err != nil {
+			return err
+		}
+		s.heartbeats.Add(1)
+		return nil
 	}
-	n := binary.BigEndian.Uint32(hdr[:])
-	buf := make([]byte, n)
-	if _, err := io.ReadFull(r, buf); err != nil {
-		return nil, err
+
+	if err := heartbeat(); err != nil {
+		return err
 	}
-	return buf, nil
+	ticker := time.NewTicker(s.heartbeatInterval)
+	defer ticker.Stop()
+
+	frames := s.frames
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+			if err := heartbeat(); err != nil {
+				return err
+			}
+		case f, ok := <-frames:
+			if !ok {
+				frames = nil // closed: keep heartbeating, stop selecting on it
+				continue
+			}
+			if f.GetPayload() == nil || f.GetHeartbeat() != nil {
+				s.dropped.Add(1)
+				continue
+			}
+			wire, err := EncodeFrame(f)
+			if err != nil {
+				s.dropped.Add(1)
+				s.log.Warn("loopback: dropping frame that cannot be encoded", "err", err)
+				continue
+			}
+			if err := s.write(conn, wire); err != nil {
+				s.dropped.Add(1)
+				return err
+			}
+			s.sent.Add(1)
+		}
+	}
+}
+
+func (s *Server) write(conn net.Conn, wire []byte) error {
+	if err := conn.SetWriteDeadline(time.Now().Add(s.writeTimeout)); err != nil {
+		return err
+	}
+	_, err := conn.Write(wire)
+	return err
 }
