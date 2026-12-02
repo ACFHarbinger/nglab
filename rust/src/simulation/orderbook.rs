@@ -442,46 +442,56 @@ impl Default for OrderBook {
 #[cfg(feature = "python")]
 #[pymethods]
 impl OrderBook {
+    /// Create a new empty OrderBook (Python constructor).
     #[new]
     pub fn new_py() -> Self {
         Self::new()
     }
 
+    /// Best (highest) bid price, or `None` if there are no bids.
     #[pyo3(name = "best_bid")]
     pub fn best_bid_py(&self) -> Option<f64> {
         self.best_bid()
     }
 
+    /// Best (lowest) ask price, or `None` if there are no asks.
     #[pyo3(name = "best_ask")]
     pub fn best_ask_py(&self) -> Option<f64> {
         self.best_ask()
     }
 
+    /// Mid price between best bid and best ask, if both sides exist.
     #[pyo3(name = "mid_price")]
     pub fn mid_price_py(&self) -> Option<f64> {
         self.mid_price()
     }
 
+    /// Spread (best ask - best bid), if both sides exist.
     #[pyo3(name = "spread")]
     pub fn spread_py(&self) -> Option<f64> {
         self.spread()
     }
 
+    /// Volume imbalance `(bid - ask) / (bid + ask)` in `[-1, 1]` (0 if empty).
     #[pyo3(name = "imbalance")]
     pub fn imbalance_py(&self) -> f64 {
         self.imbalance()
     }
 
+    /// Total resting quantity on the bid side.
     #[pyo3(name = "total_bid_volume")]
     pub fn total_bid_volume_py(&self) -> f64 {
         self.total_bid_volume()
     }
 
+    /// Total resting quantity on the ask side.
     #[pyo3(name = "total_ask_volume")]
     pub fn total_ask_volume_py(&self) -> f64 {
         self.total_ask_volume()
     }
 
+    /// Modify an order's price or quantity; returns its (possibly new) ID.
+    /// See the Rust `modify_order` for the priority rules.
     #[pyo3(name = "modify_order")]
     pub fn modify_order_py(
         &mut self,
@@ -493,6 +503,8 @@ impl OrderBook {
         self.modify_order(order_id, new_price, new_quantity, timestamp)
     }
 
+    /// Submit a Fill-or-Kill order; returns its ID, or `None` if the price or
+    /// quantity is invalid.
     #[pyo3(name = "submit_fok_order")]
     pub fn submit_fok_order_py(&mut self, price: f64, quantity: f64, side: Side) -> Option<u64> {
         self.submit_fok_order(price, quantity, side)
@@ -500,6 +512,8 @@ impl OrderBook {
             .map(|(id, _)| id)
     }
 
+    /// Submit an Immediate-or-Cancel order; returns its ID, or `None` if the
+    /// price or quantity is invalid.
     #[pyo3(name = "submit_ioc_order")]
     pub fn submit_ioc_order_py(&mut self, price: f64, quantity: f64, side: Side) -> Option<u64> {
         self.submit_ioc_order(price, quantity, side)
@@ -507,11 +521,15 @@ impl OrderBook {
             .map(|(id, _)| id)
     }
 
+    /// Remove resting and stop orders whose expiry is at or before
+    /// `current_timestamp`.
     #[pyo3(name = "prune_expired_orders")]
     pub fn prune_expired_orders_py(&mut self, current_timestamp: u64) {
         self.prune_expired_orders(current_timestamp);
     }
 
+    /// Submit a limit entry with attached stop-loss and take-profit exits;
+    /// returns the entry order's ID.
     #[pyo3(name = "submit_bracket_order")]
     pub fn submit_bracket_order_py(
         &mut self,
@@ -524,6 +542,9 @@ impl OrderBook {
         self.submit_bracket_order(price, quantity, side, sl_price, tp_price)
     }
 
+    /// Submit an order pegged to `peg_reference` plus `peg_offset`; returns
+    /// its ID, or `None` if neither the reference nor the last trade price
+    /// gives a positive price.
     #[pyo3(name = "submit_pegged_order")]
     pub fn submit_pegged_order_py(
         &mut self,
