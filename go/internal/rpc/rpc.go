@@ -7,6 +7,8 @@ package rpc
 
 // NodeEndpoint identifies a JSON-RPC node connection.
 type NodeEndpoint struct {
+	// Name is a human-readable label for the node, used in logs and metrics.
 	Name string
-	URL  string // ws:// or https:// JSON-RPC endpoint
+	// URL is the JSON-RPC endpoint, a ws:// or https:// URL.
+	URL string
 }
