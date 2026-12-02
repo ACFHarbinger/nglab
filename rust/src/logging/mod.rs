@@ -2,9 +2,9 @@
  * Logging and distributed tracing.
  */
 use opentelemetry::trace::TracerProvider;
-use opentelemetry::{global, KeyValue};
+use opentelemetry::global;
 use opentelemetry_otlp::WithExportConfig;
-use opentelemetry_sdk::{runtime, trace as sdktrace, Resource};
+use opentelemetry_sdk::{trace as sdktrace, Resource};
 use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, EnvFilter};
 
 /// Initializes structured logging and distributed tracing.
@@ -25,12 +25,13 @@ pub fn init_logging(log_level: &str) -> Result<(), Box<dyn std::error::Error>> {
         .with_endpoint(endpoint)
         .build()?;
 
-    let provider = sdktrace::TracerProvider::builder()
-        .with_batch_exporter(exporter, runtime::Tokio)
-        .with_resource(Resource::new(vec![KeyValue::new(
-            "service.name",
-            "nglab-engine",
-        )]))
+    let provider = sdktrace::SdkTracerProvider::builder()
+        .with_batch_exporter(exporter)
+        .with_resource(
+            Resource::builder()
+                .with_service_name("nglab-engine")
+                .build(),
+        )
         .build();
 
     let tracer = provider.tracer("nglab-engine");
