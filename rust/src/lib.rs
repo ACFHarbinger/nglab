@@ -59,6 +59,9 @@ pub mod execution;
 pub mod functions;
 /// Health check and status reporting.
 pub mod health;
+/// Daemon hub: supervises the Go and C++ daemons and reads their loopback and
+/// shared-memory feeds (ADR-0013).
+pub mod hub;
 /// Logging and tracing infrastructure.
 pub mod logging;
 /// Telemetry and metrics collection.

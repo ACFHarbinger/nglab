@@ -6342,6 +6342,7 @@ dependencies = [
  "csv",
  "futures-util",
  "indexmap 2.14.0",
+ "libc",
  "ndarray 0.17.2",
  "numpy",
  "once_cell",
