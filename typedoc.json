@@ -30,5 +30,8 @@
         "instance-first",
         "alphabetical"
     ],
-    "skipErrorChecking": true
+    "skipErrorChecking": true,
+    "validation": {
+        "notExported": false
+    }
 }
