@@ -1,9 +1,30 @@
+/**
+ * @module components/terminal/ImbalanceIndicator
+ * @description Horizontal bar showing the bid/ask volume split of the order book.
+ */
 
+/**
+ * Props for {@link ImbalanceIndicator}. Both volumes must use the same unit.
+ */
 interface ImbalanceIndicatorProps {
+    /** Total bid-side quantity (for example the sum over the displayed bid levels). */
     bidVolume: number;
+    /** Total ask-side quantity, in the same unit as `bidVolume`. */
     askVolume: number;
 }
 
+/**
+ * Order-book imbalance bar: the green share is `bidVolume / (bidVolume +
+ * askVolume)` and the red share the remainder, with both percentages
+ * labelled. Renders 50/50 when both volumes are zero.
+ *
+ * @param props - Bid and ask volume totals (see `ImbalanceIndicatorProps`).
+ *
+ * @example
+ * ```tsx
+ * <ImbalanceIndicator bidVolume={1250} askVolume={830} />
+ * ```
+ */
 export function ImbalanceIndicator({ bidVolume, askVolume }: ImbalanceIndicatorProps) {
     const total = bidVolume + askVolume;
     const bidPct = total > 0 ? (bidVolume / total) * 100 : 50;

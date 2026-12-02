@@ -1,3 +1,8 @@
+/**
+ * @module components/terminal/OrderBookWidget
+ * @description Vertical limit order book for the trading terminal, with a
+ * list view and a cumulative depth view.
+ */
 import { useMemo, useState } from "react";
 import { List, BarChart2 } from "lucide-react";
 import clsx from "clsx";
@@ -10,23 +15,42 @@ import { ImbalanceIndicator } from "./ImbalanceIndicator";
 interface OrderBookLevel {
   /** Price level. */
   price: number;
-  /** aggregated quantity at this price. */
+  /** Aggregated quantity at this price. */
   total_quantity: number;
 }
 
 /**
- * Props for the OrderBookWidget.
+ * Props for the OrderBookWidget. Same shape as the arena `OrderBook` sides
+ * (`useArena`), so an arena snapshot can be passed straight through.
  */
 interface OrderBookProps {
-  /** Map of bid levels by price. */
+  /** Bid levels keyed by any unique string (for example the price tick); order does not matter. */
   bids: Record<string, OrderBookLevel>;
-  /** Map of ask levels by price. */
+  /** Ask levels keyed by any unique string; order does not matter. */
   asks: Record<string, OrderBookLevel>;
 }
 
 /**
  * Terminal-optimized vertical Order Book visualization.
- * Displays market depth with visual volume bars and spread calculation.
+ *
+ * Sorts each side best-first and keeps the top 15 levels, skipping entries
+ * without a numeric `price`. Above the book an {@link ImbalanceIndicator}
+ * shows the bid/ask volume split of those levels. A toggle switches between:
+ * - **List**: asks (red) above, bids (green) below, each row showing price,
+ *   size and notional (`price * size`) with a depth bar scaled to the
+ *   largest visible level, and the mid price between the two sides.
+ * - **Depth**: a cumulative {@link DepthChart} of the same levels.
+ *
+ * Purely presentational: it renders whatever book it is given and calls no
+ * backend commands.
+ *
+ * @param props - Bid and ask levels (see `OrderBookProps`).
+ *
+ * @example
+ * ```tsx
+ * const { data } = useArena();
+ * <OrderBookWidget bids={data?.orderbook.bids ?? {}} asks={data?.orderbook.asks ?? {}} />
+ * ```
  */
 export function OrderBookWidget({ bids, asks }: OrderBookProps) {
   const [visMode, setVisMode] = useState<"List" | "Depth">("List");

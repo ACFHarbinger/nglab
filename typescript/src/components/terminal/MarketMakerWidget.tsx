@@ -1,13 +1,53 @@
+/**
+ * @module components/terminal/MarketMakerWidget
+ * @description Control and status panel for the arena's automated market maker.
+ */
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Shield, Play, Square, Settings2, BarChart4, Target } from "lucide-react";
 
+/**
+ * Props for {@link MarketMakerWidget}. Field names follow the `ArenaUpdate`
+ * payload they are copied from.
+ */
 interface MarketMakerProps {
+    /** `ArenaUpdate.mm_active`: whether the backend market maker is quoting. */
     mm_active: boolean;
+    /** `ArenaUpdate.mm_realized_pnl`: realized P&L of the market maker. */
     mm_realized_pnl: number;
+    /** Signed inventory (`ArenaUpdate.position`); positive is long. */
     inventory: number;
 }
 
+/**
+ * Start/stop control, configuration form and live stats for the simulated
+ * market maker.
+ *
+ * - START calls `start_market_maker` with the local config
+ *   (`target_spread`, `quote_size`, `max_inventory`, `skew_intensity`,
+ *   matching the Rust `MarketMakerConfig`); STOP calls `stop_market_maker`,
+ *   which also cancels the resting quotes.
+ * - The config lives only in component state (defaults 0.002 / 10 / 100 /
+ *   0.5) and is sent on START, so edits take effect on the next start.
+ *   `skew_intensity` has no input yet and always uses its default.
+ * - Stats show realized P&L, current position and inventory usage
+ *   relative to `max_inventory` (highlighted above 80%).
+ *
+ * The button reflects `mm_active` from props, so the UI updates on the next
+ * `arena-update` after a toggle; errors are only logged.
+ *
+ * @param props - Market maker status from the latest arena update (see `MarketMakerProps`).
+ *
+ * @example
+ * ```tsx
+ * const { data } = useArena();
+ * <MarketMakerWidget
+ *   mm_active={data?.mm_active ?? false}
+ *   mm_realized_pnl={data?.mm_realized_pnl ?? 0}
+ *   inventory={data?.position ?? 0}
+ * />
+ * ```
+ */
 export function MarketMakerWidget({ mm_active, mm_realized_pnl, inventory }: MarketMakerProps) {
     const [config, setConfig] = useState({
         target_spread: 0.002,
