@@ -47,17 +47,14 @@ export function TerminalChart({
 
   // Keep track of indicator series to update/remove them
   const indicatorSeriesRefs = useRef<Map<string, ISeriesApi<"Line"> | ISeriesApi<"Area">>>(new Map());
+  // First timestamp of the data set the view was last fitted to; a new data
+  // set (market or timeframe switch) re-fits, appended live ticks do not.
+  const fittedStartRef = useRef<number | null>(null);
 
-  // Early return for empty data to avoid undefined errors
-  if (!data || data.length === 0) {
-    return (
-      <div className="w-full h-full min-h-[300px] flex items-center justify-center text-slate-500">
-        Loading chart data...
-      </div>
-    );
-  }
+  const hasData = Array.isArray(data) && data.length > 0;
 
-  // Initialize Chart
+  // Initialize Chart (hooks must run on every render, so the container is
+  // always mounted and an empty data set only shows an overlay)
   useEffect(() => {
     if (!chartContainerRef.current) return;
 
@@ -147,7 +144,7 @@ export function TerminalChart({
 
   // Update Main Data
   useEffect(() => {
-    if (!mainSeriesRef.current || !chartRef.current) return;
+    if (!mainSeriesRef.current || !chartRef.current || !hasData) return;
 
     // Sort data
     const sortedData = [...data].sort((a, b) => a.time - b.time);
@@ -171,15 +168,17 @@ export function TerminalChart({
       (mainSeriesRef.current as ISeriesApi<"Candlestick">).setData(candleData);
     }
 
-    // Auto fit only on init?
-    if (sortedData.length > 0) {
-      // chartRef.current.timeScale().fitContent();
+    // Fit the view once per data set rather than on every live tick
+    const start = sortedData[0].time;
+    if (fittedStartRef.current !== start) {
+      chartRef.current.timeScale().fitContent();
+      fittedStartRef.current = start;
     }
-  }, [data, chartType]);
+  }, [data, chartType, hasData]);
 
   // Manage Indicators logic remains similar but needs to use `d.close ?? d.value`
   useEffect(() => {
-    if (!chartRef.current || data.length === 0) return;
+    if (!chartRef.current || !hasData) return;
 
     const chart = chartRef.current;
     const activeIds = new Set(indicators.map(i => i.id));
@@ -276,9 +275,16 @@ export function TerminalChart({
       });
     }
 
-  }, [data, indicators]);
+  }, [data, indicators, hasData]);
 
   return (
-    <div ref={chartContainerRef} className="w-full h-full min-h-[300px]" />
+    <div className="relative w-full h-full min-h-[300px]">
+      <div ref={chartContainerRef} className="w-full h-full min-h-[300px]" />
+      {!hasData && (
+        <div className="absolute inset-0 flex items-center justify-center text-slate-500 pointer-events-none">
+          Loading chart data...
+        </div>
+      )}
+    </div>
   );
 }

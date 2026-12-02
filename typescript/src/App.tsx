@@ -55,6 +55,7 @@ import clsx from "clsx";
 import { TerminalLayout } from "./components/terminal/TerminalLayout";
 import { DashboardOverview } from "./components/dashboard/DashboardOverview";
 import { StreamStatusIndicator } from "./components/streaming/StreamStatusIndicator";
+import { ThemeToggle } from "./components/ThemeToggle";
 
 /**
  * The root component of the NGLab application.
@@ -425,6 +426,7 @@ function App() {
         {/* Right: Search + Actions */}
         <div className="flex items-center gap-6">
           <StreamStatusIndicator />
+          <ThemeToggle />
           
           {/* Search Bar */}
           <div className="relative">

@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { TerminalChart } from "../../../components/terminal/TerminalChart";
 import { createChart } from "lightweight-charts";
@@ -19,7 +19,9 @@ describe("TerminalChart", () => {
 
     const mockChart = {
         addSeries: vi.fn(() => mockSeries),
+        removeSeries: vi.fn(),
         timeScale: vi.fn(() => mockTimeScale),
+        priceScale: vi.fn(() => ({ applyOptions: vi.fn() })),
         applyOptions: mockApplyOptions,
         remove: mockRemove,
     };
@@ -46,6 +48,42 @@ describe("TerminalChart", () => {
             expect(mockSetData).toHaveBeenCalledWith(data);
             expect(mockFitContent).toHaveBeenCalled();
         });
+    });
+
+    it("keeps the same hooks when data goes from empty to loaded", () => {
+        const { rerender } = render(<TerminalChart data={[]} />);
+        expect(screen.getByText("Loading chart data...")).toBeInTheDocument();
+
+        // Before the fix this threw "Rendered more hooks than during the previous render".
+        expect(() =>
+            rerender(<TerminalChart data={[{ time: 1, value: 1 }, { time: 2, value: 2 }]} />),
+        ).not.toThrow();
+        expect(screen.queryByText("Loading chart data...")).not.toBeInTheDocument();
+    });
+
+    it("fits the view once per data set, not on every live tick", () => {
+        const base = [{ time: 1, value: 1 }, { time: 2, value: 2 }];
+        const { rerender } = render(<TerminalChart data={base} />);
+        expect(mockFitContent).toHaveBeenCalledTimes(1);
+
+        rerender(<TerminalChart data={[...base, { time: 3, value: 3 }]} />);
+        expect(mockFitContent).toHaveBeenCalledTimes(1);
+
+        rerender(<TerminalChart data={[{ time: 100, value: 5 }]} />);
+        expect(mockFitContent).toHaveBeenCalledTimes(2);
+    });
+
+    it("maps data to OHLC candles for the HeikinAshi chart type", () => {
+        render(
+            <TerminalChart
+                chartType="HeikinAshi"
+                data={[{ time: 5, open: 1, high: 3, low: 0.5, close: 2 }]}
+            />,
+        );
+
+        expect(mockSetData).toHaveBeenLastCalledWith([
+            { time: 5, open: 1, high: 3, low: 0.5, close: 2 },
+        ]);
     });
 
     it("should handle resize", async () => {

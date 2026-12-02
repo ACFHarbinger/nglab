@@ -13,6 +13,7 @@ pub mod moon;
 pub mod notifications;
 pub mod paper_trading;
 pub mod pricing;
+pub mod scenarios;
 pub mod scraping;
 pub mod simulation;
 pub mod streaming;
