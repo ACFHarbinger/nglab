@@ -17,12 +17,71 @@ go/
 └── internal/
     ├── loopback/           # 127.0.0.1:<port> bridge: frame codec, heartbeat, Server
     ├── feeds/              # Dispatcher: bounded drop-oldest fan-in queue for exchange feeds
+    │   ├── binance/        # Binance spot bookTicker/trade WebSocket connector -> pb.Tick
+    │   ├── backoff/        # exponential backoff with full jitter
+    │   ├── ratelimit/      # token bucket, one per exchange
+    │   └── breaker/        # circuit breaker (closed / open / half-open) for connect attempts
+    ├── metrics/            # Prometheus metrics + 127.0.0.1-only /metrics server
     ├── rpc/                # JSON-RPC node connections (typed stub until connectors are ported)
     └── pb/                 # generated Protobuf types (schema in proto/, `just schema::gen`)
 ```
 
-No exchange connector is enabled yet, so today the bridge carries heartbeats only. Connectors
-publish `*pb.Frame` values into `feeds.Dispatcher` and the server streams them.
+Connectors publish `*pb.Frame` values into `feeds.Dispatcher` and the server streams them. Without
+`--feeds` the bridge carries heartbeats only.
+
+## Migration from Rust (roadmap §1)
+
+Status of the Rust crypto exchange code. The Rust code stays in place until the Go side reaches
+parity and the hub consumes the Go feed; only then is it removed.
+
+| Rust source | What it does | Go package | Status |
+| :--- | :--- | :--- | :--- |
+| `rust/src/web/exchanges/binance.rs` `stream_prices` | `<sym>@ticker` combined WS stream -> `PriceUpdate{exchange, symbol, price}` | `internal/feeds/binance` | **Ported** (bookTicker/trade -> `pb.Tick`, reconnect, rate limit, breaker, metrics). Not yet consumed by the hub. |
+| `rust/src/web/exchanges/binance.rs` `search_markets`, `get_market_data`, `get_historical_candles` | REST `exchangeInfo`, `ticker/price`, `klines` | — | Pending |
+| `rust/src/web/exchanges/binance.rs` `place_order` | paper-trading stub (logs, returns a fake `FILLED` id) | — | Pending (roadmap §1 trading logic) |
+| `rust/src/web/exchanges/kraken.rs` | REST `AssetPairs`/`Ticker`/`OHLC`; `wss://ws.kraken.com` ticker subscription; orders unimplemented | — | Pending |
+| `rust/src/web/exchanges/deribit.rs` | REST instruments/ticker/chart data; `wss://www.deribit.com/ws/api/v2` `ticker.<inst>.100ms`; orders unimplemented | — | Pending |
+| `rust/src/web/exchanges/manager.rs`, `mod.rs` | `Exchange` trait, active-exchange registry, vault-backed connect | — | Pending (shrinks as venues move to Go) |
+| `rust/src/web/exchanges/polymarket_adapter.rs` | Polymarket behind the `Exchange` trait | — | Stays in Rust (prediction market) |
+| `rust/src/web/streaming.rs` | Polymarket CLOB price WebSocket | — | Stays in Rust (prediction market) |
+
+## Feeds
+
+`--feeds=binance:btcusdt,ethusdt` opens one WebSocket connection, and one goroutine, per
+(symbol, stream) to `<--binance-url>/ws/<symbol>@<stream>`, for each stream in
+`--binance-streams` (`bookTicker`, `trade`). Each message becomes a `pb.Tick` (`venue` `binance`,
+`symbol` `BTC-USDT`). All streams of a symbol share one state: every tick carries the latest
+best bid/ask **and** the latest trade (zero until the first one), and `seq` is a local per-symbol
+counter from 1 that survives reconnects (bookTicker update ids and trade ids are separate
+sequences, so neither can be used once both streams run). `exchange_ts_nanos` is the trade event
+time for trade ticks and `0` for bookTicker ticks (spot bookTicker has no event time). Symbols are
+split into BASE-QUOTE with a table of known quote assets; an unknown quote is a usage error.
+
+Resilience, per exchange: each connect attempt takes a token from a token bucket (Binance:
+300 connections / 5 min sustained, burst 10) and passes a circuit breaker (opens after 5
+consecutive failed attempts, half-open trial after 30 s). A connect attempt fails if the dial fails
+or the connection ends before its first message. Lost connections are retried after an
+exponential backoff with full jitter (250 ms doubling to 30 s); the attempt counter resets only
+after a connection delivered data. A ping every 30 s (10 s pong timeout) detects dead peers on
+quiet streams.
+
+## Metrics
+
+`--metrics-port=<port>` serves Prometheus metrics at `http://127.0.0.1:<port>/metrics`, on its own
+loopback-only listener separate from the bridge (`0`, the default, disables it):
+
+| Metric | Type | Meaning |
+| :--- | :--- | :--- |
+| `nglab_crypto_feed_up{venue,stream}` | gauge | 1 while the stream's WebSocket is connected |
+| `nglab_crypto_feed_reconnects_total{venue,stream}` | counter | connections lost or failed and retried |
+| `nglab_crypto_feed_messages_total{venue,stream}` | counter | messages decoded and published |
+| `nglab_crypto_feed_decode_errors_total{venue,stream}` | counter | messages that could not be decoded (skipped) |
+| `nglab_crypto_feed_last_message_timestamp_seconds{venue,stream}` | gauge | receive time of the newest message (staleness) |
+| `nglab_crypto_feed_lag_seconds{venue,stream}` | histogram | venue event time -> local receive; only for streams with an event time (`trade`) |
+| `nglab_crypto_breaker_state{venue}` | gauge | 0 closed, 1 open, 2 half-open |
+| `nglab_crypto_dispatcher_dropped_frames_total` | counter | frames dropped by the drop-oldest queue |
+
+plus the standard `go_*` and `process_*` collectors.
 
 ## Run
 
@@ -38,11 +97,16 @@ just crypto::run 54321        # or: cd go && go run ./cmd/crypto-daemon --port=5
 | `--port` | (required) | Loopback TCP port, 1..65535. The server binds `127.0.0.1:<port>` only. |
 | `--queue` | `4096` | Outbound frame queue capacity; the oldest frame is dropped when full. |
 | `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
+| `--feeds` | (empty) | Exchange feeds, `<venue>:<sym>,<sym>` groups separated by `;`, e.g. `binance:btcusdt,ethusdt`. Empty = no feeds. Venues: `binance`. |
+| `--binance-streams` | `bookTicker` | Comma-separated Binance streams per symbol: `bookTicker`, `trade`. |
+| `--binance-url` | `wss://stream.binance.com:9443` | Binance market-data WebSocket base URL (testnet, local tests). |
+| `--metrics-port` | `0` | Serve Prometheus metrics on `127.0.0.1:<port>/metrics`; `0` = disabled. Must differ from `--port`. |
 | `--version` | | Print the version to stdout and exit. |
 
 Exit status: `0` after SIGTERM/SIGINT (graceful: stops accepting, closes the reader connection,
-exits well within the 2 s the hub allows), `1` if the port cannot be bound (the hub picks another),
-`2` for a missing or invalid flag (nothing is bound). Logs are logfmt (`log/slog`) on stderr;
+stops the feeds and the metrics endpoint, exits well within the 2 s the hub allows), `1` if the
+bridge or metrics port cannot be bound (the hub picks another), `2` for a missing or invalid flag,
+including an invalid `--feeds` (nothing is bound). Logs are logfmt (`log/slog`) on stderr;
 nothing on stdout is part of the protocol.
 
 ## Build & test

@@ -8,7 +8,7 @@
 // The Rust hub supplies a dynamic port at startup, so the daemon never binds a
 // privileged or fixed port:
 //
-//	crypto-daemon --port=54321
+//	crypto-daemon --port=54321 [--feeds=binance:btcusdt,ethusdt] [--metrics-port=9464]
 //
 // Contract:
 //   - The server binds 127.0.0.1:<port> only, never 0.0.0.0 or ::.
@@ -18,6 +18,12 @@
 //     with status 0.
 //   - Logs go to stderr (log/slog, logfmt). Nothing on stdout is part of the
 //     protocol.
+//   - --feeds starts exchange connectors (internal/feeds/<venue>) that publish
+//     pb.Tick frames into the bridge queue; empty means heartbeats only. An
+//     invalid feed specification is a usage error (status 2).
+//   - --metrics-port serves Prometheus metrics on 127.0.0.1:<port>/metrics,
+//     separately from the bridge; 0 (the default) disables it. A failed
+//     metrics bind exits with status 1, like the bridge.
 package main
 
 import (
@@ -29,10 +35,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/ACFHarbinger/nglab/go/internal/feeds"
+	"github.com/ACFHarbinger/nglab/go/internal/feeds/binance"
 	"github.com/ACFHarbinger/nglab/go/internal/loopback"
+	"github.com/ACFHarbinger/nglab/go/internal/metrics"
 )
 
 // version is reported in every Heartbeat. Release builds override it with
@@ -68,6 +77,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	port := fs.Int("port", 0, "loopback TCP port supplied by the Rust hub, 1..65535 (required)")
 	queue := fs.Int("queue", defaultQueue, "outbound frame queue capacity; the oldest frame is dropped when full")
 	logLevel := fs.String("log-level", "info", "log level: debug, info, warn or error")
+	feedsFlag := fs.String("feeds", "", `exchange feeds as "<venue>:<symbol>,<symbol>" groups separated by ";", e.g. "binance:btcusdt,ethusdt"; empty = no feeds`)
+	binanceStreams := fs.String("binance-streams", string(binance.BookTicker), "comma-separated Binance streams per symbol: bookTicker, trade")
+	binanceURL := fs.String("binance-url", binance.DefaultBaseURL, "Binance market-data WebSocket base URL (ws:// or wss://)")
+	metricsPort := fs.Int("metrics-port", 0, "serve Prometheus metrics on 127.0.0.1:<port>/metrics; 0 = disabled")
 	showVersion := fs.Bool("version", false, "print the version to stdout and exit")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -94,16 +107,40 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if *queue < 1 {
 		return usage("--queue must be at least 1, got %d", *queue)
 	}
+	if *metricsPort < 0 || *metricsPort > 65535 {
+		return usage("--metrics-port must be in 0..65535 (0 = disabled), got %d", *metricsPort)
+	}
+	if *metricsPort == *port {
+		return usage("--metrics-port must differ from --port (%d)", *port)
+	}
 	var level slog.Level
 	if err := level.UnmarshalText([]byte(*logLevel)); err != nil {
 		return usage("invalid --log-level %q", *logLevel)
+	}
+	specs, err := parseFeeds(*feedsFlag)
+	if err != nil {
+		return usage("invalid --feeds: %v", err)
+	}
+	streams, err := parseBinanceStreams(*binanceStreams)
+	if err != nil {
+		return usage("invalid --binance-streams: %v", err)
 	}
 
 	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: level})).
 		With("daemon", daemonName, "version", version)
 
-	// Exchange connectors (internal/feeds/<exchange>) publish into this
-	// queue; until one is enabled the bridge carries heartbeats only.
+	// Metrics exist only when served; connectors accept a nil set.
+	var met *metrics.Metrics
+	if *metricsPort != 0 {
+		met = metrics.New()
+	}
+	runners, err := buildFeeds(specs, feedOptions{binanceURL: *binanceURL, binanceStreams: streams}, met, logger)
+	if err != nil {
+		return usage("invalid feed configuration: %v", err)
+	}
+
+	// Exchange connectors publish into this queue; with no feeds the bridge
+	// carries heartbeats only.
 	dispatcher := feeds.NewDispatcher(*queue)
 	srv := loopback.NewServer(*port, dispatcher.Out(),
 		loopback.WithDaemonName(daemonName),
@@ -116,7 +153,38 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	logger.Info("loopback bridge listening", "addr", srv.Addr(), "queue", *queue)
 
-	err := srv.Serve(ctx)
+	// Feeds and the metrics endpoint stop when the bridge stops, whatever
+	// the reason; run returns only after they have.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+
+	if met != nil {
+		// A fresh registry: registration cannot collide.
+		_ = met.RegisterDropped(dispatcher.Dropped)
+		ms := metrics.NewServer(*metricsPort, met)
+		if err := ms.Listen(); err != nil {
+			logger.Error("cannot bind the metrics endpoint", "err", err)
+			// Release the bridge listener: Serve on a cancelled context
+			// closes it and returns at once.
+			cancel()
+			_ = srv.Serve(ctx)
+			return exitFailure
+		}
+		logger.Info("metrics endpoint listening", "addr", ms.Addr(), "path", metrics.Path)
+		wg.Go(func() {
+			if err := ms.Serve(ctx); err != nil {
+				logger.Error("metrics endpoint failed", "err", err)
+			}
+		})
+	}
+	for _, r := range runners {
+		wg.Go(func() { _ = r.Run(ctx, dispatcher.Publish) })
+	}
+
+	err = srv.Serve(ctx)
+	cancel()
+	wg.Wait()
 	st := srv.Stats()
 	logger.Info("loopback bridge stopped",
 		"connections", st.Connections,
