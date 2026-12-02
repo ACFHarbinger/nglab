@@ -25,3 +25,78 @@ body {
   min-width: 320px;
   min-height: 100vh;
 }
+
+/*
+ * Dark / light theme, selected by hooks/useTheme via <html data-theme="...">.
+ *
+ * Components are styled with Tailwind's dark slate palette, and Tailwind v4
+ * utilities read colors from CSS variables, so the light theme swaps those
+ * variables instead of restyling every component:
+ * - the slate scale is mirrored (950 <-> 50, 900 <-> 100, ...), so dark
+ *   surfaces become light and light text becomes dark;
+ * - `white` (used for primary text) becomes the darkest ink, except on solid
+ *   accent backgrounds (buttons, active tabs), where it is restored;
+ * - the light 300/400 accent shades used for text on dark surfaces are
+ *   darkened to their 700/600 shades so they stay legible on light surfaces.
+ * Colors hard-coded in chart options (lightweight-charts, recharts) do not
+ * follow this switch.
+ */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  color: oklch(20.8% 0.042 265.755);
+  background-color: oklch(98.4% 0.003 247.858);
+
+  --color-slate-50: oklch(12.9% 0.042 264.695);
+  --color-slate-100: oklch(20.8% 0.042 265.755);
+  --color-slate-200: oklch(27.9% 0.041 260.031);
+  --color-slate-300: oklch(37.2% 0.044 257.287);
+  --color-slate-400: oklch(44.6% 0.043 257.281);
+  --color-slate-600: oklch(70.4% 0.04 256.788);
+  --color-slate-700: oklch(86.9% 0.022 252.894);
+  --color-slate-800: oklch(92.9% 0.013 255.508);
+  --color-slate-900: oklch(96.8% 0.007 247.896);
+  --color-slate-950: oklch(98.4% 0.003 247.858);
+
+  --color-white: oklch(12.9% 0.042 264.695);
+
+  --color-indigo-300: oklch(45.7% 0.24 277.023);
+  --color-indigo-400: oklch(51.1% 0.262 276.966);
+  --color-emerald-300: oklch(50.8% 0.118 165.612);
+  --color-emerald-400: oklch(59.6% 0.145 163.225);
+  --color-rose-300: oklch(51.4% 0.222 16.935);
+  --color-rose-400: oklch(58.6% 0.253 17.585);
+  --color-red-300: oklch(50.5% 0.213 27.518);
+  --color-red-400: oklch(57.7% 0.245 27.325);
+  --color-amber-300: oklch(55.5% 0.163 48.998);
+  --color-amber-400: oklch(66.6% 0.179 58.318);
+  --color-green-300: oklch(52.7% 0.154 150.069);
+  --color-green-400: oklch(62.7% 0.194 149.214);
+  --color-yellow-300: oklch(55.4% 0.135 66.442);
+  --color-yellow-400: oklch(68.1% 0.162 75.834);
+  --color-purple-300: oklch(49.6% 0.265 301.924);
+  --color-purple-400: oklch(55.8% 0.288 302.321);
+  --color-blue-300: oklch(48.8% 0.243 264.376);
+  --color-blue-400: oklch(54.6% 0.245 262.881);
+}
+
+/* Keep white text on solid accent backgrounds in the light theme. */
+:root[data-theme="light"]
+  :is(
+    .bg-indigo-500, .bg-indigo-600, .bg-indigo-700,
+    .bg-blue-500, .bg-blue-600, .bg-blue-700,
+    .bg-emerald-500, .bg-emerald-600, .bg-emerald-700,
+    .bg-green-500, .bg-green-600, .bg-green-700,
+    .bg-rose-500, .bg-rose-600, .bg-rose-700,
+    .bg-red-500, .bg-red-600, .bg-red-700,
+    .bg-purple-500, .bg-purple-600, .bg-purple-700,
+    .bg-amber-500, .bg-amber-600,
+    .bg-orange-500, .bg-orange-600,
+    .bg-cyan-500, .bg-cyan-600,
+    .bg-pink-600
+  ) {
+  --color-white: #fff;
+}
