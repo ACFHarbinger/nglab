@@ -77,4 +77,40 @@ describe("PredictionTab", () => {
             }));
         });
     });
+
+    it("should predict with the trained model picked in the dropdown", async () => {
+        mockOpen.mockResolvedValue("/path.csv");
+        mockInvoke.mockImplementation((cmd) => {
+            if (cmd === "list_trained_models") {
+                return Promise.resolve([
+                    { name: "lstm_v2", filename: "lstm_v2.pt", size_bytes: 1, modified_ts: 1, architecture: "LSTM" },
+                ]);
+            }
+            if (cmd === "predict_trained_model") return Promise.resolve([0.61, 0.62]);
+            return Promise.resolve(null);
+        });
+
+        render(<PredictionTab livePrices={{}} isStreaming={false} activeMarket={null} />);
+
+        fireEvent.click(screen.getByText("Load CSV Data"));
+        await waitFor(() => {
+            expect(screen.getAllByRole("combobox")[0]).toHaveTextContent("Close");
+        }, { timeout: 2000 });
+
+        // The model list is only fetched once the trained-model algorithm is chosen.
+        expect(mockInvoke).not.toHaveBeenCalledWith("list_trained_models");
+        fireEvent.change(screen.getAllByRole("combobox")[1], { target: { value: "trained_model" } });
+
+        await screen.findByRole("option", { name: "lstm_v2 (LSTM)" });
+        fireEvent.change(screen.getByLabelText("Trained Model"), { target: { value: "lstm_v2" } });
+
+        fireEvent.click(screen.getByText("Run Prediction"));
+
+        await waitFor(() => {
+            expect(mockInvoke).toHaveBeenCalledWith("predict_trained_model", {
+                modelName: "lstm_v2",
+                inputData: [0.5, 0.6],
+            });
+        });
+    });
 });
