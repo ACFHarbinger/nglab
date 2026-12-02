@@ -24,9 +24,11 @@ state to the Rust hub over a local loopback bridge. Implementation lives in [`go
       `crypto-daemon --port=54321`. The port is chosen by the Rust backend to avoid permission
       errors from binding privileged/fixed ports.
 - [x] Bind a loopback server on `127.0.0.1:<port>` only (never `0.0.0.0`).
-- [x] Push fast market ticks and account/balance state frames to the Rust backend over the
+- [ ] Push fast market ticks and account/balance state frames to the Rust backend over the
       loopback connection (length-prefixed Protobuf frames — see
-      [schema_protobuf.md](schema_protobuf.md)).
+      [schema_protobuf.md](schema_protobuf.md)). (partial: market ticks from the Binance feed and
+      heartbeats are pushed as `pb.Frame`s; no Go code produces `BalanceUpdate` frames yet —
+      `go/internal/rpc` is still a typed stub until the balance/account connectors are ported.)
 - [x] Heartbeat + graceful shutdown on SIGTERM so the Rust lifecycle manager can restart cleanly.
 
 ## §3 — Concurrency & resilience

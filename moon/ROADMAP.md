@@ -955,7 +955,7 @@ These improvements can be implemented quickly with high value:
 
 1. **[x] Add Heikin-Ashi chart type** - Simple transformation of existing candle data
 2. **Implement price alerts** - Basic threshold checking on price updates (partial: alerts can be created; nothing evaluates them yet)
-3. **[x] Add trade tape to terminal** - Display recent trades from orderbook
+3. **Add trade tape to terminal** - Display recent trades from orderbook (partial: `RecentTradesWidget` renders in the terminal, but `TerminalLayout` feeds it `generateMockTrades`; not yet wired to real orderbook trades)
 4. **[x] Create position P&L column** - Real-time unrealized P&L calculation
 5. **[x] Add timeframe selector** - Switch between candle intervals
 6. **Implement chart crosshair** - Coordinated cursor across charts (partial: per-chart crosshair; no cross-chart sync)
