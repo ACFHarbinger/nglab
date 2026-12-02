@@ -13,35 +13,63 @@ account/balance state to the Rust hub over a **local loopback bridge**.
 ```
 go/
 ├── go.mod
-├── cmd/crypto-daemon/      # headless binary (accepts --port from Rust)
+├── cmd/crypto-daemon/      # headless binary (--port from the Rust hub, SIGTERM -> exit 0)
 └── internal/
-    ├── loopback/           # 127.0.0.1:<port> bridge, length-prefixed frames
-    ├── feeds/              # exchange WS feed fan-in dispatcher
-    ├── rpc/                # JSON-RPC node connections
-    └── pb/                 # generated Protobuf types (schema in proto/)
+    ├── loopback/           # 127.0.0.1:<port> bridge: frame codec, heartbeat, Server
+    ├── feeds/              # Dispatcher: bounded drop-oldest fan-in queue for exchange feeds
+    ├── rpc/                # JSON-RPC node connections (typed stub until connectors are ported)
+    └── pb/                 # generated Protobuf types (schema in proto/, `just schema::gen`)
 ```
+
+No exchange connector is enabled yet, so today the bridge carries heartbeats only. Connectors
+publish `*pb.Frame` values into `feeds.Dispatcher` and the server streams them.
 
 ## Run
 
-The Rust backend supplies a dynamic loopback port at startup (avoids privileged-bind permission
+The Rust hub supplies a dynamic loopback port at startup (avoids privileged-bind permission
 errors):
 
 ```bash
-just crypto::run 54321        # or: go run ./cmd/crypto-daemon --port=54321
+just crypto::run 54321        # or: cd go && go run ./cmd/crypto-daemon --port=54321
 ```
 
-The server binds `127.0.0.1:<port>` only — never `0.0.0.0`.
+| Flag | Default | Meaning |
+| :--- | :--- | :--- |
+| `--port` | (required) | Loopback TCP port, 1..65535. The server binds `127.0.0.1:<port>` only. |
+| `--queue` | `4096` | Outbound frame queue capacity; the oldest frame is dropped when full. |
+| `--log-level` | `info` | `debug`, `info`, `warn` or `error`. |
+| `--version` | | Print the version to stdout and exit. |
+
+Exit status: `0` after SIGTERM/SIGINT (graceful: stops accepting, closes the reader connection,
+exits well within the 2 s the hub allows), `1` if the port cannot be bound (the hub picks another),
+`2` for a missing or invalid flag (nothing is bound). Logs are logfmt (`log/slog`) on stderr;
+nothing on stdout is part of the protocol.
 
 ## Build & test
 
 ```bash
-just crypto::build            # go build -o build/crypto-daemon ./cmd/crypto-daemon
-just crypto::test             # go test -race ./...
+just crypto::build            # go build -o go/build/crypto-daemon ./cmd/crypto-daemon
+just crypto::test             # go test -race -count=1 ./...
+just crypto::lint             # fails on gofmt drift, then go vet
 ```
 
-## IPC contract
+## IPC contract (ADR-0013 §2)
 
-- Transport: loopback TCP; frames are 4-byte big-endian length + payload.
-- Payload: serialized Protobuf `Tick` / balance messages (schema in
-  [`proto/`](../moon/roadmaps/schema_protobuf.md)).
-- Never use shared memory here — that transport is reserved for the C++ HFT loop.
+The full contract is [`docs/adr/0013-polyglot-ipc-contracts.md`](../docs/adr/0013-polyglot-ipc-contracts.md).
+
+- **Transport**: loopback TCP on `127.0.0.1:<port>`. The daemon is the server and the only writer;
+  the Rust hub connects and only reads. Bytes the reader sends are discarded.
+- **Framing**: a 4-byte big-endian `u32` length `L`, then `L` bytes of a serialized
+  `nglab.v1.Frame` (`Tick`, `BalanceUpdate`, `Heartbeat`, `Order`, `Position`, `HftTelemetry`).
+  `L` is at most 4 MiB. Writers refuse larger frames (the server drops and counts them); readers
+  reject a larger prefix before reading the body. Codec: `loopback.EncodeFrame` / `DecodeFrame`
+  (bytes) and `WriteMessage` / `ReadMessage` (streams), mirroring Rust `nglab::pb`.
+- **Liveness**: the first frame of every connection is a `Heartbeat` with `seq = 1`; then one
+  every second with `seq` increasing by 1, whether or not data flows. The reader treats 5 s
+  without a complete frame as a dead connection.
+- **One reader at a time, newest wins**: a new connection closes the previous one. Each write has
+  a 5 s deadline; a reader that stops draining is disconnected.
+- **Back-pressure**: feeds never block. `feeds.Dispatcher.Publish` drops the oldest queued frame
+  when the queue is full and counts it (`Dropped()`). With no reader connected the server leaves
+  the queue alone, so a reconnecting reader gets the newest `--queue` frames.
+- Shared memory is not used here; that transport is reserved for the C++ HFT loop.

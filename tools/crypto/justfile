@@ -1,25 +1,40 @@
 # tools/crypto — Go Crypto Daemon (Tier 2 / Warm Path).
 #
 # All crypto market-data, exchange, and concurrent-feed logic is Go.
+# Module recipes run from this directory, so every path is anchored at the repo
+# root. Binaries go to go/build/ (gitignored).
 
-set shell := ["bash", "-c"]
+set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Build the crypto daemon
+# Repo root, valid whether this file is loaded as the `crypto` module or standalone.
+root := parent_directory(parent_directory(source_directory()))
+go_dir := root / "go"
+
+# Build the crypto daemon into go/build/crypto-daemon
 build:
-    cd go && go build -o build/crypto-daemon ./cmd/crypto-daemon
+    cd "{{ go_dir }}" && go build -o build/crypto-daemon ./cmd/crypto-daemon
 
-# Run the crypto daemon on a dynamic loopback port (Rust normally supplies --port)
-run PORT="54321":
-    cd go && go run ./cmd/crypto-daemon --port={{PORT}}
+# Run the crypto daemon on a loopback port (the Rust hub normally supplies --port)
+run PORT="54321" *ARGS:
+    cd "{{ go_dir }}" && go run ./cmd/crypto-daemon --port={{ PORT }} {{ ARGS }}
 
-# Test (race detector on — concurrency is the whole point)
+# Test with the race detector (concurrency is the whole point)
 test:
-    cd go && go test -race ./...
+    cd "{{ go_dir }}" && go test -race -count=1 ./...
 
-# Vet + format
+# Fail on unformatted files, then go vet
 lint:
-    cd go && gofmt -l . && go vet ./...
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{ go_dir }}"
+    unformatted="$(gofmt -l .)"
+    if [[ -n "$unformatted" ]]; then
+        echo "crypto: gofmt needed on:" >&2
+        echo "$unformatted" >&2
+        exit 1
+    fi
+    go vet ./...
 
 # Tidy the module graph
 tidy:
-    cd go && go mod tidy
+    cd "{{ go_dir }}" && go mod tidy
