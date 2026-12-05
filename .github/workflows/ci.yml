@@ -76,7 +76,10 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v6
         with:
-          node-version: "20"
+          # undici 8.12.3 (package-lock) requires Node >= 22.19. Its zstd
+          # decoder calls zlib.createZstdDecompress, which Node 20 does not
+          # export, so vitest workers die at import time.
+          node-version: "22"
       - name: Run Vitest Coverage
         run: |
           cd typescript

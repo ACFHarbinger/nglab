@@ -41,6 +41,12 @@ impl Deribit {
     }
 }
 
+impl Default for Deribit {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // Deribit API Response Wrappers
 #[derive(Deserialize, Debug)]
 struct DeribitResponse<T> {
@@ -303,6 +309,11 @@ impl Exchange for Deribit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_builds_without_network_io() {
+        let _exchange = Deribit::default();
+    }
 
     #[test]
     fn test_deribit_instrument_deserialization() {

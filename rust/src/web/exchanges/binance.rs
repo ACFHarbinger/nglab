@@ -38,6 +38,12 @@ impl Binance {
     }
 }
 
+impl Default for Binance {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Response of `GET /api/v3/ticker/price`.
 ///
 /// Binance also echoes `symbol`, but `get_market_data` deliberately returns the
@@ -243,6 +249,11 @@ impl Exchange for Binance {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_builds_without_network_io() {
+        let _exchange = Binance::default();
+    }
 
     #[test]
     fn test_binance_ticker_ignores_echoed_symbol() {

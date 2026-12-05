@@ -1,10 +1,33 @@
-import os
+"""Scan notebooks for cells whose metadata language is not Python."""
+
+from __future__ import annotations
+
 import glob
+from pathlib import Path
 
 import nbformat
 
 
-def verify_notebooks(pattern):
+def default_notebook_pattern() -> str:
+    """Return a glob for the ``*.ipynb`` files next to this script.
+
+    The notebooks in this repository live in ``notebooks/``. Resolving the
+    pattern from ``__file__`` keeps the script working outside a fixed
+    checkout path.
+    """
+    return str(Path(__file__).resolve().parent / "*.ipynb")
+
+
+def verify_notebooks(pattern: str) -> int:
+    """Print how many non-Python code cells match ``pattern``.
+
+    Args:
+        pattern: Glob passed to :func:`glob.glob`.
+
+    Returns:
+        The number of code cells whose ``metadata.language`` is set and is
+        not Python.
+    """
     files = glob.glob(pattern)
     print(f"Verifying {len(files)} notebooks...")
 
@@ -34,7 +57,8 @@ def verify_notebooks(pattern):
             print(f"{filepath}: No polyglot cells found (pure Python or no metadata).")
 
     print(f"\nTotal polyglot cells across all notebooks: {total_polyglot_cells}")
+    return total_polyglot_cells
 
 
 if __name__ == "__main__":
-    verify_notebooks(os.path.expanduser("~/Repositories/nglab/notebooks/*.ipynb"))
+    verify_notebooks(default_notebook_pattern())
