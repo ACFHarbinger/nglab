@@ -68,7 +68,9 @@ COPY --from=builder /usr/local/lib/python3.11/site-packages /usr/local/lib/pytho
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 COPY --chown=nglab:nglab python/src ./src
-COPY --chown=nglab:nglab python/conf ./conf
+# The pinned python/ submodule has no python/conf directory (Hydra configs
+# live under python/configs and python/src/configs). Copying the missing
+# path made the image build fail as soon as the Dockerfile could be found.
 
 RUN mkdir -p /app/logs /app/models /app/.cache /tmp/prometheus && \
     chown -R nglab:nglab /app /tmp/prometheus
