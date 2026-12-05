@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["ApiConfig","DatabaseConfig","EnvironmentConfig","PythonConfig","RustConfig","Settings","TauriConfig"]};

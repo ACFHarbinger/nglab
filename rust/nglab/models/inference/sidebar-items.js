@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["get_python_command","list_csv_columns","list_trained_models","predict_trained_model","train_model_session"],"struct":["InferenceOutput","ModelMetadata","PredictionResponse","TrainingParams","TrainingProgress"]};

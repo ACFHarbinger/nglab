@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Implementation Shortfall (IS) execution algorithm."><title>nglab::execution::is - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="nglab" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module is</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../nglab/index.html">nglab</a><span class="version">0.1.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module is</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#algorithm" title="Algorithm">Algorithm</a></li><li><a href="#known-limitations" title="Known limitations">Known limitations</a></li><li><a href="#complexity" title="Complexity">Complexity</a></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="../index.html">In nglab::<wbr>execution</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">nglab</a>::<wbr><a href="../index.html">execution</a></div><h1>Module <span>is</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/nglab/execution/is.rs.html#1-185">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Implementation Shortfall (IS) execution algorithm.</p>
+<p>Implementation Shortfall is the gap between the price when the decision to
+trade was made (the <em>arrival price</em>) and the average price actually paid.
+An IS algorithm balances two opposing costs:</p>
+<ul>
+<li><strong>market impact</strong>: trading too fast pushes the price against us;</li>
+<li><strong>timing risk</strong>: trading too slowly leaves the position exposed to
+adverse price drift.</li>
+</ul>
+<p>An <code>urgency</code> parameter controls the trade-off: higher urgency front-loads
+the schedule (less timing risk, more impact).</p>
+<h2 id="algorithm"><a class="doc-anchor" href="#algorithm">§</a>Algorithm</h2>
+<p>The schedule is a simplified Almgren-Chriss trajectory. With <code>T</code> the window
+length, <code>tau = end_step - current_step</code> the steps left (counting the
+current one) and <code>kappa = 2 * urgency + 1e-4</code>, each step targets a
+remaining (unexecuted) quantity of</p>
+<div class="example-wrap"><pre class="language-text"><code>target_remaining = total_quantity * sinh(kappa * tau / T) / sinh(kappa)
+slice            = (total_quantity - executed_quantity) - target_remaining</code></pre></div>
+<p><code>sinh</code> is used because it is the closed-form optimal holdings curve in the
+Almgren-Chriss model: as <code>kappa -&gt; 0</code> it becomes a straight line (TWAP),
+and larger <code>kappa</code> bends it so more is traded early. The <code>1e-4</code> keeps
+<code>sinh(kappa)</code> away from zero when urgency is 0.</p>
+<p>On top of the schedule there is an opportunistic adjustment: when the
+mid-price has moved more than 0.1% in our favour since arrival (lower for
+a buy, higher for a sell), the slice is scaled up by <code>1 + 10 * move</code>, since
+buying cheaper (or selling dearer) than the benchmark directly reduces the
+shortfall. The final slice is clamped to <code>[0, remaining quantity]</code> and sent
+as a market order. The arrival price is the book’s mid-price on the first
+step inside the window.</p>
+<h2 id="known-limitations"><a class="doc-anchor" href="#known-limitations">§</a>Known limitations</h2>
+<ul>
+<li><code>tau</code> counts the current step, so the target lags the curve by one step:
+the first step targets the full quantity and sends nothing (unless the
+favourable-move adjustment fires), and the last step still targets
+<code>total * sinh(kappa / T) / sinh(kappa)</code> remaining. That residual is never
+executed, because <code>is_finished</code> retires the order at <code>end_step</code>.</li>
+<li>If the book has no two-sided quote on the first step, the arrival price
+is captured on a later step instead.</li>
+</ul>
+<h2 id="complexity"><a class="doc-anchor" href="#complexity">§</a>Complexity</h2>
+<ul>
+<li>The schedule itself is O(1) time and O(1) memory per step.</li>
+<li>Each step reads the mid-price (O(L) over the resting price levels) and
+makes one <code>OrderBook::submit_market_order</code> call, which is
+O(L log L + F) for L resting price levels on the opposite side and F
+fills. The book calls dominate the cost of a step.</li>
+</ul>
+</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.IsState.html" title="struct nglab::execution::is::IsState">IsState</a></dt><dd>Execution state for an Implementation Shortfall order.</dd></dl></section></div></main></body></html>

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["simulate"],"struct":["Prophet","ProphetParams","ProphetResult"]};

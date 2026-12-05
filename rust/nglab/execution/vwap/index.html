@@ -1,0 +1,32 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Volume-Weighted Average Price (VWAP) execution algorithm."><title>nglab::execution::vwap - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="nglab" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module vwap</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../nglab/index.html">nglab</a><span class="version">0.1.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module vwap</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#algorithm" title="Algorithm">Algorithm</a></li><li><a href="#known-limitations" title="Known limitations">Known limitations</a></li><li><a href="#complexity" title="Complexity">Complexity</a></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="../index.html">In nglab::<wbr>execution</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">nglab</a>::<wbr><a href="../index.html">execution</a></div><h1>Module <span>vwap</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/nglab/execution/vwap.rs.html#1-125">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Volume-Weighted Average Price (VWAP) execution algorithm.</p>
+<p>VWAP splits a parent order across a fixed window of steps in proportion to
+an expected (historical) volume profile. Trading more when the market is
+expected to be busy keeps the order’s share of each step’s volume roughly
+constant, so the average fill price tracks the market’s VWAP benchmark.</p>
+<h2 id="algorithm"><a class="doc-anchor" href="#algorithm">§</a>Algorithm</h2>
+<p>With profile weights <code>w[0..D)</code> for a window of <code>D</code> steps, on step
+<code>i = current_step - start_step</code>:</p>
+<div class="example-wrap"><pre class="language-text"><code>target = total_quantity * w[i] / sum(w)
+slice  = clamp(target, 0, total_quantity - executed_quantity)</code></pre></div>
+<p>The slice is sent to the book as a market order. When no profile is given
+the weights default to a flat profile of <code>duration</code> ones, which makes VWAP
+behave like an un-jittered TWAP.</p>
+<h2 id="known-limitations"><a class="doc-anchor" href="#known-limitations">§</a>Known limitations</h2>
+<ul>
+<li>Each slice is a fixed fraction of the <em>total</em> quantity, so a slice that
+under-fills on a thin book is not rescheduled onto later steps. The order
+can reach <code>end_step</code> with quantity still unexecuted.</li>
+<li>Steps whose index falls past the end of a profile shorter than the
+window send nothing.</li>
+<li>An all-zero profile makes the target <code>0/0 = NaN</code>, and <code>f64::min</code> in the
+clamp then resolves it to the whole remaining quantity in one slice.</li>
+</ul>
+<h2 id="complexity"><a class="doc-anchor" href="#complexity">§</a>Complexity</h2>
+<ul>
+<li>Each step re-sums the profile, so scheduling is O(D) per step and O(D^2)
+over the life of the order. Memory is O(D) for the stored profile.</li>
+<li>Each step also costs one <code>OrderBook::submit_market_order</code> call, which is
+O(L log L + F) for L resting price levels on the opposite side and F
+fills.</li>
+</ul>
+</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.VwapState.html" title="struct nglab::execution::vwap::VwapState">Vwap<wbr>State</a></dt><dd>Execution state for a VWAP order.</dd></dl></section></div></main></body></html>

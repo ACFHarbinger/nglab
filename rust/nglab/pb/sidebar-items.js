@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["FRAME_LEN_PREFIX","MAX_FRAME_LEN"],"enum":["FrameError"],"fn":["decode_frame","encode_frame","frame_body_len"],"mod":["v1"]};

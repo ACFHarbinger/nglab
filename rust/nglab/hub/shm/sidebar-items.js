@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MAX_SPINS","DEFAULT_SHM_NAME","LATENCY_BUCKETS","METRICS_BLOCK_SIZE","METRICS_LAYOUT_VERSION","METRICS_MAGIC"],"enum":["ShmError"],"fn":["next_daemon_status","poll","read_payload","set_status","shm_name"],"mod":["sys"],"struct":["MetricsBlockV1","MetricsSnapshot","ShmConfig","ShmPoller","ShmReader"]};

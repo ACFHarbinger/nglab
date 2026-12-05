@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["AuctionPhase","OrderType","PegReference","Side"],"struct":["AuctionState","Order","OrderBook","PendingOrder","PriceLevel","Trade"]};

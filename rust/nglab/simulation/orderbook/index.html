@@ -1,0 +1,51 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Order Book implementation with price-priority, time-priority matching."><title>nglab::simulation::orderbook - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="nglab" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module orderbook</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../nglab/index.html">nglab</a><span class="version">0.1.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module orderbook</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#matching-rules" title="Matching Rules">Matching Rules</a></li><li><a href="#how-priority-is-implemented" title="How priority is implemented">How priority is implemented</a></li><li><a href="#complexity" title="Complexity">Complexity</a></li><li><a href="#features" title="Features">Features</a></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="../index.html">In nglab::<wbr>simulation</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">nglab</a>::<wbr><a href="../index.html">simulation</a></div><h1>Module <span>orderbook</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/nglab/simulation/orderbook.rs.html#1-1772">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Order Book implementation with price-priority, time-priority matching.</p>
+<p>This module implements a Central Limit Order Book (CLOB) that serves as the matching engine
+for the simulation. It ensures fair execution based on standard market microstructure rules.</p>
+<h2 id="matching-rules"><a class="doc-anchor" href="#matching-rules">§</a>Matching Rules</h2>
+<ol>
+<li><strong>Price Priority</strong>: Better prices execute first (Higher Bids, Lower Asks).</li>
+<li><strong>Time Priority</strong>: At the same price, earlier orders execute first (FIFO).</li>
+</ol>
+<p>Price-time priority is the standard CLOB rule because it rewards the two
+things a venue wants from liquidity providers: a better price, and
+committing to it earlier. Any other tie-break (size, pro-rata) changes who
+gets filled and therefore what strategies trained here learn.</p>
+<h2 id="how-priority-is-implemented"><a class="doc-anchor" href="#how-priority-is-implemented">§</a>How priority is implemented</h2>
+<ul>
+<li><strong>Integer price keys.</strong> Each side maps <code>round(price * price_precision)</code>
+(an <code>i64</code>) to a <code>PriceLevel</code>. An <code>f64</code> such as 100.1 is not exactly
+representable, so two orders at “the same” price could otherwise land on
+different levels; integer keys group them reliably and sort with a total
+order (no NaN, no rounding ties).</li>
+<li><strong>Price priority by sorting at match time.</strong> The sides are <code>IndexMap</code>s,
+which keep <em>insertion</em> order, not price order. <code>match_order</code> therefore
+collects the opposite side’s keys and sorts them (asks ascending, bids
+descending) before walking them, and <code>best_bid</code> / <code>best_ask</code> scan all
+keys for the max / min.</li>
+<li><strong>Time priority by FIFO queues.</strong> Each <code>PriceLevel</code> holds a <code>VecDeque</code>:
+new orders are pushed to the back and the taker always trades against
+the front. A partially filled maker stays at the front.</li>
+<li><strong>Re-queued orders lose priority.</strong> An iceberg’s refreshed slice, a
+repriced pegged order and a modified order all re-enter at the back of
+their level, as a new order would.</li>
+<li><strong>Maker price.</strong> A trade prints at the resting order’s level price, not
+at the taker’s limit, so an aggressive taker receives any price
+improvement.</li>
+</ul>
+<h2 id="complexity"><a class="doc-anchor" href="#complexity">§</a>Complexity</h2>
+<p>With <code>L</code> price levels on the opposite side, <code>N</code> resting orders, <code>F</code> fills
+and <code>P</code> pegged orders:</p>
+<ul>
+<li><code>match_order</code> (behind every submit): O(L log L) to sort the keys,
+O(F) to fill, O(L) to drop emptied levels; plus O(P * N) for pegged
+repricing when any pegged orders exist.</li>
+<li><code>best_bid</code>, <code>best_ask</code>, <code>mid_price</code>, <code>spread</code>: O(L) key scan.</li>
+<li><code>cancel_order</code>, <code>has_order</code>, <code>get_queue_position</code>: O(N) search by ID.</li>
+</ul>
+<h2 id="features"><a class="doc-anchor" href="#features">§</a>Features</h2>
+<ul>
+<li><strong>Limit Orders</strong>: Orders to buy/sell at a specific price or better.</li>
+<li><strong>Market Orders</strong>: Orders to buy/sell immediately at the best available price.</li>
+<li><strong>Snapshotting</strong>: Ability to capture the full state of the book (L2 Data) for observation.</li>
+</ul>
+</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.AuctionState.html" title="struct nglab::simulation::orderbook::AuctionState">Auction<wbr>State</a></dt><dd>State for managing orders during an auction.</dd><dt><a class="struct" href="struct.Order.html" title="struct nglab::simulation::orderbook::Order">Order</a></dt><dd>A single order entry in the book.</dd><dt><a class="struct" href="struct.OrderBook.html" title="struct nglab::simulation::orderbook::OrderBook">Order<wbr>Book</a></dt><dd>Central Limit Order Book (CLOB) simulator.</dd><dt><a class="struct" href="struct.PendingOrder.html" title="struct nglab::simulation::orderbook::PendingOrder">Pending<wbr>Order</a></dt><dd>An order that has been submitted but not yet processed due to latency.</dd><dt><a class="struct" href="struct.PriceLevel.html" title="struct nglab::simulation::orderbook::PriceLevel">Price<wbr>Level</a></dt><dd>A price level in the book, maintaining a FIFO queue of orders.</dd><dt><a class="struct" href="struct.Trade.html" title="struct nglab::simulation::orderbook::Trade">Trade</a></dt><dd>Record of a trade execution between maker and taker orders.</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.AuctionPhase.html" title="enum nglab::simulation::orderbook::AuctionPhase">Auction<wbr>Phase</a></dt><dd>Auction phases for market microstructure simulation.</dd><dt><a class="enum" href="enum.OrderType.html" title="enum nglab::simulation::orderbook::OrderType">Order<wbr>Type</a></dt><dd>Supported order types.</dd><dt><a class="enum" href="enum.PegReference.html" title="enum nglab::simulation::orderbook::PegReference">PegReference</a></dt><dd>Reference price for pegged orders.</dd><dt><a class="enum" href="enum.Side.html" title="enum nglab::simulation::orderbook::Side">Side</a></dt><dd>Order side: Bid (buy) or Ask (sell).</dd></dl></section></div></main></body></html>

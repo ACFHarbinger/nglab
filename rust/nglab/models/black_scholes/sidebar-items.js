@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["erf","norm_cdf","price"],"struct":["BlackScholesParams","BlackScholesResult"]};

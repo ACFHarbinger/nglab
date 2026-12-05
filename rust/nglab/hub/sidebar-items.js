@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_FRAME_BUFFER","HFT_SHM_NAME_ENV"],"enum":["LinkStatus"],"fn":["aggregate","changed","latest"],"mod":["loopback","shm","supervisor","task"],"struct":["Hub","HubConfig","HubHandle","HubInner","HubStatus","StatusSources"]};

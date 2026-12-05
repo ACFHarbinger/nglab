@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["validate_asset","validate_data_length","validate_horizon","validate_price","validate_quantity","validate_steps"]};

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["Kraken","KrakenAssetPair","KrakenResponse","KrakenTickerInfo"]};

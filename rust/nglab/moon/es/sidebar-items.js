@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["SeasonalType"],"fn":["axis_mean","initialize_from_data","simulate"],"struct":["HoltWintersParams","HoltWintersResult"]};

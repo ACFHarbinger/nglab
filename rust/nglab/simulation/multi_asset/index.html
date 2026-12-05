@@ -1,0 +1,36 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Multi-asset trading environment with shared cash and risk management."><title>nglab::simulation::multi_asset - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="nglab" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module multi_asset</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../../nglab/index.html">nglab</a><span class="version">0.1.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module multi_<wbr>asset</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#step-sequence" title="Step sequence">Step sequence</a></li><li><a href="#observation" title="Observation">Observation</a></li><li><a href="#reward" title="Reward">Reward</a></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li></ul></section><div id="rustdoc-modnav"><h2><a href="../index.html">In nglab::<wbr>simulation</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../../index.html">nglab</a>::<wbr><a href="../index.html">simulation</a></div><h1>Module <span>multi_<wbr>asset</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../../src/nglab/simulation/multi_asset.rs.html#1-766">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Multi-asset trading environment with shared cash and risk management.</p>
+<p><code>MultiAssetEnv</code> runs one <code>OrderBook</code>, one price series, one position and
+one <code>AlgoManager</code> per asset, all funded from a single cash balance and
+supervised by one portfolio-level <code>RiskManager</code>. It exposes a
+Gymnasium-style <code>reset</code> / <code>step</code> interface (natively and, with the
+<code>python</code> feature, to Python) where the action is one discrete
+<code>ActionType</code> per asset.</p>
+<h2 id="step-sequence"><a class="doc-anchor" href="#step-sequence">§</a>Step sequence</h2>
+<p>For each asset, in the order of <code>assets</code>:</p>
+<ol>
+<li>seed the book with a tight two-sided quote around the current price if
+it has no bids (<code>seed_orderbook</code>), then fire any stop/take-profit
+triggers at that price;</li>
+<li>execute the agent’s action as a market order sized at 5% of initial
+capital, scaled by the risk manager’s position multiplier.</li>
+</ol>
+<p>Then algorithmic orders and multi-leg spread orders are processed, time
+advances, the reward is computed and the risk manager is updated.</p>
+<h2 id="observation"><a class="doc-anchor" href="#observation">§</a>Observation</h2>
+<p>A row-major <code>lookback x (assets * 6)</code> matrix flattened into a <code>Vec&lt;f64&gt;</code>.
+Each asset contributes six columns per row:</p>
+<div class="table"><table><thead><tr><th style="text-align: left">Column</th><th style="text-align: left">Feature</th></tr></thead><tbody>
+<tr><td style="text-align: left">0</td><td style="text-align: left">raw price</td></tr>
+<tr><td style="text-align: left">1</td><td style="text-align: left">log return versus the previous price</td></tr>
+<tr><td style="text-align: left">2</td><td style="text-align: left">21-sample rolling standard deviation of price (0 until 21 samples exist)</td></tr>
+<tr><td style="text-align: left">3</td><td style="text-align: left">order-book imbalance (current book, same value in every row)</td></tr>
+<tr><td style="text-align: left">4</td><td style="text-align: left">current position x that row’s price / current portfolio value</td></tr>
+<tr><td style="text-align: left">5</td><td style="text-align: left">reserved, always 0</td></tr>
+</tbody></table>
+</div><h2 id="reward"><a class="doc-anchor" href="#reward">§</a>Reward</h2>
+<p>The one-step percentage change of portfolio value (<code>return * 100</code>). The
+scaling brings typical per-step rewards much closer to unit magnitude than
+raw fractional returns, which RL optimizers handle better. The episode
+terminates when portfolio value reaches zero and truncates after
+<code>max_steps</code> steps.</p>
+</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.MultiAssetEnv.html" title="struct nglab::simulation::multi_asset::MultiAssetEnv">Multi<wbr>Asset<wbr>Env</a></dt><dd>A multi-asset trading environment with risk management.</dd><dt><a class="struct" href="struct.MultiAssetStepResult.html" title="struct nglab::simulation::multi_asset::MultiAssetStepResult">Multi<wbr>Asset<wbr>Step<wbr>Result</a></dt><dd>Step response for multi-asset environments.</dd></dl></section></div></main></body></html>

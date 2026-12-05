@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["AlgoOrder","AlgoType"],"mod":["analytics","is","pov","twap","vwap"],"struct":["AlgoManager","AlgoParams"]};

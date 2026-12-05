@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["READ_BUFFER"],"enum":["LoopbackError","Wake"],"fn":["pause","port_changed","read_frame","run","session","wait_for_port"],"struct":["Counters","LoopbackClient","LoopbackConfig","LoopbackStats"]};

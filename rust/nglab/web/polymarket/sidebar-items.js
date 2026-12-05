@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Frequency"],"struct":["EventResponse","HistoryItem","HistoryResponse","MarketMetadata","MarketResponse","MarketSearchResult","OutcomeInfo","PolymarketScraper","SearchEventResponse","SearchMarketResponse"]};
