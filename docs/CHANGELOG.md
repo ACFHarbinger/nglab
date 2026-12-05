@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Python coverage, the GPU benchmark job, and the docs workflow no longer fail when the `python/` submodule is not checked out. They run only when that tree is present, so the torch suite is not installed on every push. TypeScript and Rust docs still publish.
 - `notebooks/convert_polyglot.py` annotates `convert_notebook`, which `mypy .` in Python CI rejected (`disallow_untyped_defs`).
 - Portfolio header unrealized P&L is the sum of open positions (and a percent of their entry notional) instead of the hardcoded `+$224.35 (+0.28%)`.
 - Rust workspace build restored after the opentelemetry 0.31 / password-hash 0.6 bumps.
