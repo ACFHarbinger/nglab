@@ -7,6 +7,11 @@ import {
   Download
 } from "lucide-react";
 import clsx from "clsx";
+import {
+  formatSignedMoney,
+  formatSignedPercent,
+  summarizeUnrealized,
+} from "./unrealizedPnl";
 
 /**
  * PortfolioTab Component
@@ -61,6 +66,8 @@ export default function PortfolioTab() {
    * Quick Win #9: Export to CSV
    * Generates a CSV from the current positions and triggers a download.
    */
+  const { pnl: unrealizedPnl, pct: unrealizedPct } = summarizeUnrealized(positions);
+
   const exportToCSV = () => {
     const headers = ["Asset", "Side", "Size", "Entry Price", "Current Price", "Unrealized P&L", "P&L %"];
     const rows = positions.map(p => [
@@ -118,8 +125,8 @@ export default function PortfolioTab() {
           <div className="h-6 w-px bg-slate-800 mx-1" />
           <div className="flex items-center gap-2">
             <span className="text-xs text-slate-500 uppercase font-bold">Unrealized P&L</span>
-            <span className={clsx("text-sm font-mono font-bold", (224.35 >= 0) ? "text-emerald-400" : "text-rose-400")}>
-              +$224.35 (+0.28%)
+            <span className={clsx("text-sm font-mono font-bold", unrealizedPnl >= 0 ? "text-emerald-400" : "text-rose-400")}>
+              {formatSignedMoney(unrealizedPnl)} ({formatSignedPercent(unrealizedPct)})
             </span>
           </div>
         </div>

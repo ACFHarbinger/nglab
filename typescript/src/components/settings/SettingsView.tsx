@@ -242,7 +242,7 @@ export function SettingsView() {
                   try {
                     await invoke("reconnect_exchanges");
                     setSuccess("Exchanges reconnected successfully.");
-                  } catch (e) {
+                  } catch {
                     setError("Failed to reconnect. Is the vault unlocked?");
                   } finally {
                     setLoading(false);
