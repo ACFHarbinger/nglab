@@ -22,12 +22,12 @@
 //!
 //! Quantities are small integers so every sum is exact in `f64`. The main
 //! property draws prices from a quarter-dollar grid, where the book's tick
-//! rounding round-trips exactly. On a cent grid a float rounding bug in
-//! `OrderBook::submit_limit_order` leaves the book locked. Two ignored tests
-//! cover it: a minimal repro and the same property on a cent grid.
-//! `modify_below_filled_quantity_keeps_depth_non_negative` guards a same-price
-//! amend that used to rest the order with a negative remainder. Generated
-//! scenarios still do not emit amends.
+//! rounding round-trips exactly. Cent prices such as 0.35 used to leave the
+//! book locked because matching compared tick-rounded floats with level keys;
+//! `limit_ask_matches_resting_bid_at_same_cent_price` and the cent-grid
+//! property guard that. `modify_below_filled_quantity_keeps_depth_non_negative`
+//! guards a same-price amend that used to rest the order with a negative
+//! remainder. Generated scenarios still do not emit amends.
 
 use std::collections::BTreeMap;
 
@@ -149,7 +149,6 @@ proptest! {
     }
 
     #[test]
-    #[ignore = "bug: on cent prices such as 0.35 a limit ask never matches a resting bid at the same price, so the book ends up locked"]
     fn book_invariants_hold_on_cent_price_grid(
         ops in vec(op_strategy(CENT_GRID), 1..MAX_OPS),
     ) {
@@ -168,7 +167,6 @@ proptest! {
 /// the same price. It rests at the same key instead, leaving the book locked
 /// with best bid == best ask.
 #[test]
-#[ignore = "bug: a limit ask at 0.35 never matches a resting 0.35 bid (tick rounding lands one ulp above the level key), leaving the book locked"]
 fn limit_ask_matches_resting_bid_at_same_cent_price() {
     let mut book = OrderBook::new();
     let (bid, _) = book.submit_limit_order(0.35, 1.0, Side::Bid).unwrap();

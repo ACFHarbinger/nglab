@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Portfolio header unrealized P&L is the sum of open positions (and a percent of their entry notional) instead of the hardcoded `+$224.35 (+0.28%)`.
 - `OrderBook::modify_order` no longer rests an order when a same-price amend sets the total quantity at or below the filled amount. That used to leave a negative remaining quantity and negative depth.
+- Limit orders at cent prices such as 0.35 now cross a resting order at the same price. Matching compares integer level keys, so a tick-rounded float that sits one ulp above `key / price_precision` no longer leaves the book locked.
 - Rust workspace build restored after the opentelemetry 0.31 / password-hash 0.6 bumps.
 - TypeScript build (`tsc` + `vite`) passes again: jest-dom matcher typings for vitest, unused imports and locals, the removed lucide-react `Twitter` icon (which crashed two components), and vitest setup (resolved `invoke` mock, `StreamingProvider` wrapper).
 - `TerminalChart` no longer calls hooks conditionally (React "Rendered more hooks" crash when data arrives after mount).
