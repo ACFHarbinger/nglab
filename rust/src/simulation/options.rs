@@ -1,3 +1,19 @@
+//! Options market simulation.
+//!
+//! `OptionsMarket` holds a registry of European option contracts, one
+//! `OrderBook` per contract, and per-underlying spot prices and
+//! volatilities. Greeks are recomputed on demand (`update_greeks`) with the
+//! closed-form Black-Scholes model from `models::black_scholes`, and expired
+//! in-the-money contracts are reported with their intrinsic value by
+//! `check_exercises`.
+//!
+//! Volatility is a single number per underlying (no smile or term
+//! structure). That keeps scenario analysis simple: shocking one value
+//! re-prices every contract on that underlying consistently.
+//!
+//! `update_greeks` and `check_exercises` are O(C) in the number of
+//! contracts; Greeks are cached per contract until the next update.
+
 use crate::models::black_scholes::{self, BlackScholesParams};
 use crate::simulation::orderbook::OrderBook;
 use serde::{Deserialize, Serialize};
@@ -34,11 +50,13 @@ pub struct Greeks {
     pub delta: f64,
     /// Sensitivity of Delta to underlying price change.
     pub gamma: f64,
-    /// Time decay (sensitivity to time).
-    pub theta: f64, // Not directly from BS result, but usually computed via finite difference or formula
+    /// Time decay (sensitivity to time). Currently always 0:
+    /// `models::black_scholes` does not compute it yet.
+    pub theta: f64,
     /// Sensitivity to volatility change.
     pub vega: f64,
-    /// Sensitivity to interest rate change.
+    /// Sensitivity to interest rate change. Currently always 0:
+    /// `models::black_scholes` does not compute it yet.
     pub rho: f64,
 }
 
@@ -102,7 +120,12 @@ impl OptionsMarket {
         self.underlying_volatility.insert(symbol.to_string(), vol);
     }
 
-    /// Update Greeks for all contracts based on current spot and vol
+    /// Update Greeks for all contracts based on current spot and vol.
+    ///
+    /// `current_time` and contract expiries are in seconds; time to expiry
+    /// is converted to years for Black-Scholes. A missing underlying price
+    /// defaults to 100 and a missing volatility to 0.2. Expired contracts
+    /// keep their previous Greeks.
     pub fn update_greeks(&mut self, current_time: u64) {
         for (id, contract) in &self.contracts {
             let spot = *self

@@ -1,24 +1,81 @@
+/**
+ * Manages user's favorite markets with secure Vault persistence.
+ *
+ * @module hooks/useFavorites
+ */
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
 /**
- * @module hooks/useFavorites
- * @description Manages user's favorite markets with secure Vault persistence.
+ * A market the user has starred. Persisted (encrypted) in the backend Vault.
  */
-
 export interface FavoriteMarket {
+  /** Market ID; the Vault key used by `add_favorite` / `remove_favorite`. */
   id: string;
+  /** Short display ticker (persisted as `"UNK"` when empty). */
   symbol: string;
+  /** Human-readable market name or question. */
   name: string;
+  /**
+   * Epoch milliseconds when the market was starred in this session. Only set
+   * by `addFavorite`; entries loaded from the Vault do not carry it.
+   */
   addedAt?: number;
+  /**
+   * Streaming metadata (Polymarket market ID and outcome token IDs), stored
+   * in the Vault as `metadata_json` so the market can be streamed again later.
+   */
   marketData?: {
+    /** Market ID or slug passed to `stream_polymarket_prices`. */
     id: string;
+    /** Outcome token IDs and display names (for example Yes/No). */
     outcomes?: Array<{ id: string; name: string }>;
   };
 }
 
 /**
  * Custom hook to manage favorite markets with backend Vault persistence.
+ *
+ * Loads favorites once on mount via the `get_favorites` Tauri command and
+ * keeps a local copy that `addFavorite` / `removeFavorite` update after the
+ * `add_favorite` / `remove_favorite` commands succeed. All three commands
+ * need an unlocked Vault: a `"Vault is locked"` response is ignored silently
+ * (the list stays empty), so call `refreshFavorites()` after unlocking.
+ *
+ * Operations never throw: add/remove report their outcome, and refresh
+ * reports backend failures, through `lastMessage` / `isError`, so a single
+ * toast can display all results.
+ *
+ * Each call to `useFavorites()` owns independent state; share one instance
+ * (for example from `App`) and pass it down so all views stay in sync.
+ *
+ * @returns An object containing:
+ * - `favorites`: Current favorite markets.
+ * - `favoriteIds`: `Set` of favorite IDs for O(1) membership checks.
+ * - `addFavorite(market)`: Async; persists a market and appends it locally.
+ * - `removeFavorite(marketId)`: Async; deletes a market from the Vault and the list.
+ * - `isFavorite(marketId)`: Whether `marketId` is currently a favorite.
+ * - `toggleFavorite(market)`: Async; adds or removes depending on `isFavorite`.
+ * - `refreshFavorites()`: Async; reloads the list from the Vault.
+ * - `lastMessage`: Human-readable result of the last operation, or `null`.
+ * - `isError`: Whether `lastMessage` describes a failure.
+ * - `setLastMessage`: Setter used to clear the message (for example after a toast timeout).
+ *
+ * @example
+ * ```tsx
+ * function Root() {
+ *   // One shared instance; children receive what they need via props.
+ *   const { favorites, favoriteIds, toggleFavorite, lastMessage, isError } = useFavorites();
+ *
+ *   return (
+ *     <>
+ *       {lastMessage && <Toast error={isError}>{lastMessage}</Toast>}
+ *       <MarketList favoriteIds={favoriteIds} onToggleFavorite={toggleFavorite} />
+ *       <FavoritesPanel favorites={favorites} />
+ *     </>
+ *   );
+ * }
+ * ```
  */
 export function useFavorites() {
   const [favorites, setFavorites] = useState<FavoriteMarket[]>([]);

@@ -1,6 +1,6 @@
 
 import { useState } from "react";
-import { Check, ChevronDown, Globe, Server, Shield, Wifi } from "lucide-react";
+import { Check, ChevronDown, Globe, Server } from "lucide-react";
 import clsx from "clsx";
 
 export type ExchangeId = "polymarket" | "binance" | "kraken" | "deribit";

@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **Universal Protobuf schema** (`proto/nglab/v1`): `Order`, `Position`, `BalanceUpdate`, `Tick`, `Heartbeat`, `HftTelemetry` and the `Frame` envelope, with generated code for Rust (`nglab::pb` via prost-build + protox, including a length-prefixed frame codec), Go (`go/internal/pb`), TypeScript (`typescript/src/pb`, protobuf-es) and a hand-mapped C++ POD mirror (`cpp/include/nglab_pod.hpp`). `just schema::gen` regenerates and `just schema::check` fails on drift. IPC contracts are specified in ADR-0013 (`docs/adr/0013-polyglot-ipc-contracts.md`).
+- **C++ HFT native loop** (`cpp/`): data-oriented order book (struct-of-arrays levels, pre-allocated order pool, generation-checked handles, prefetching), shared-memory `MetricsBlock` v1 seqlock writer with a 32-bucket log2 latency histogram and TSC timestamps, `hft_daemon` with `--shm`/`--iters`/`--spin`/`--cpu`, tests (including a seqlock no-tear test and allocation counting) and the `hft_bench` micro-benchmark.
+- **Go crypto daemon loopback bridge** (`go/`): 4-byte big-endian length-prefixed Protobuf frames with a 4 MiB cap, heartbeat every second, newest-connection-wins server bound to 127.0.0.1 only, race-free drop-oldest dispatcher, and a `crypto-daemon` CLI with ADR-0013 exit codes.
+- **Go exchange feeds**: Binance bookTicker/trade WebSocket connector with full-jitter reconnect, per-exchange token-bucket rate limiter and circuit breaker, structured `slog` logging and a loopback-only Prometheus `/metrics` endpoint (`--feeds`, `--binance-streams`, `--metrics-port`).
+- **Rust hub** (`nglab::hub`): supervisor that spawns, health-monitors and restarts the Go and C++ daemons with backoff, SIGTERM-then-SIGKILL shutdown, a Go loopback client with reconnect and heartbeat timeout, and a seqlock shared-memory reader for `MetricsBlock` v1. Real-daemon cross-language tests in `rust/tests/hub_daemons.rs`.
+- **Hub UI**: `hub_start`/`hub_stop`/`hub_status` Tauri commands with throttled `hub://status`, `hub://telemetry` and `hub://frame` events, a `useHubStreams` hook and a Hub tab (daemon status, HFT telemetry with latency histogram, live ticks).
+- **UI quick wins**: dark/light theme toggle, trained-model dropdown in the prediction lab, Heikin-Ashi transform that follows live ticks, and a Scenarios tab whose `ScenarioBuilder` runs the Rust scenario engine through the new `run_scenario` command (P&L impact, VaR/CVaR, Greeks, distribution).
+- **Tests**: order-book property test against a reference matcher and order-flow integration scenarios (`rust/tests/orderbook_proptest.rs`, `rust/tests/order_flow_integration.rs`); ignored repro tests pin two known order-book bugs.
+- **Documentation**: Rust module and API docs for `simulation/`, `execution/` (with complexity analysis), `models/` and `web/` (the crate now builds with zero `missing_docs` warnings); JSDoc with examples for all hooks and the `charts/`/`terminal/` components, plus a README per component folder; `docs/QUICKSTART.md`, `docs/GLOSSARY.md`, `docs/diagrams.md` (Mermaid), new troubleshooting scenarios and a documented `.env.example`.
+- **Developer tooling**: working pre-commit hooks (commit and push stages, Prettier, ESLint, gofmt, go vet), `deny.toml` with a `cargo-deny` workflow, and CI jobs for Go, C++, schema drift, typedoc, the Rust `missing_docs` gate and benchmark builds; Criterion benchmarks compared against `main` on PRs; shared `.vscode` settings and `just dev::doctor`.
+
+### Changed
+
+- `MetricsBlock` in `cpp/include/shm_metrics.hpp` replaced by the versioned, self-describing `MetricsBlock` v1 layout (magic, version, size header).
+- `feeds.Dispatcher` now carries `*pb.Frame`; the placeholder `feeds.Tick` was removed.
+- `tools/hft` and `tools/crypto` just recipes are anchored at the repository root; `tools/dev` recipes run from the root.
+- `.gitignore` now ignores `.env`/`.env.*` (keeping `.env.example`) and generated API docs.
+
+### Fixed
+
+- Rust workspace build restored after the opentelemetry 0.31 / password-hash 0.6 bumps.
+- TypeScript build (`tsc` + `vite`) passes again: jest-dom matcher typings for vitest, unused imports and locals, the removed lucide-react `Twitter` icon (which crashed two components), and vitest setup (resolved `invoke` mock, `StreamingProvider` wrapper).
+- `TerminalChart` no longer calls hooks conditionally (React "Rendered more hooks" crash when data arrives after mount).
+- TWAP now sends the full remainder on the last step instead of retiring the order with quantity left (fixes the flaky `test_twap_integration`).
+- Removed dead Rust code (`BinanceTicker::symbol`, `DeribitTicker::instrument_name`, unused variables) and fixed broken CI workflow paths and shellcheck findings.
+
 ## [0.2.5] - 2026-02-02
 
 ### Added

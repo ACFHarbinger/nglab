@@ -23,29 +23,52 @@ This comprehensive troubleshooting guide is organized by symptom category. Use t
 10. [Docker & Deployment Issues](#10-docker--deployment-issues)
 11. [Common Error Messages Reference](#11-common-error-messages-reference)
 12. [Asking for Help](#12-asking-for-help)
+13. [GPU / CUDA Troubleshooting](#13-gpu--cuda-troubleshooting)
+14. [Distributed Training Issues](#14-distributed-training-issues)
+15. [Advanced ML Debugging](#15-advanced-ml-debugging)
+16. [Quick Reference: Error → Fix](#16-quick-reference-error--fix)
+17. [Polyglot Toolchain & IPC Scenarios](#17-polyglot-toolchain--ipc-scenarios)
 
 ---
 
 ## 1. Quick Diagnostics: The Health Check
 
-Before diving deep, run the automated health check suite.
+Before diving deep, run the read-only toolchain check. It installs nothing:
 
 ```bash
-# Checks if Rust toolchain, Python venv, and Node modules are synced.
-just check-health
+# Every tier's toolchain, optional codegen/desktop deps, and workspace state.
+just dev::doctor
 ```
 
-**Expected Output:**
+**Example output** (a fresh checkout with no submodule or `.venv` yet; versions will differ):
 
 ```text
-[✅] Rust: cargo 1.80.0
-[✅] Python: 3.11.4 (Active Venv: .venv)
-[✅] Node: v20.5.1
-[✅] Database: Connected (markets.db)
-[✅] Rust Extension: nglab module importable
+Required toolchains:
+  [ok]   git              git version 2.53.0
+  [ok]   rustup           rustup 1.29.2 (d8c92c676 2026-10-21)
+  [ok]   cargo            cargo 1.99.1 (5f94df478 2026-08-27)
+  [ok]   uv               uv 0.13.6 (x86_64-unknown-linux-gnu)
+  [ok]   node             v26.13.0
+  [ok]   npm              11.20.0
+  [ok]   go               go version go1.27.4 linux/amd64
+  [ok]   cmake            cmake version 4.2.3
+  [ok]   c++              c++ (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+Optional (codegen, hooks, desktop shell):
+  [warn] protoc           not on PATH; Protobuf codegen can fall back to: uvx --from grpcio-tools python -m grpc_tools.protoc
+  [ok]   protoc-gen-go    ~/go/bin/protoc-gen-go
+  [warn] pre-commit       uv tool install pre-commit
+  [ok]   webkit2gtk-4.1   2.52.6
+Workspace state:
+  [warn] python/          submodule not initialised: git submodule update --init python
+  [ok]   node_modules     present (repo root)
+  [warn] .venv            run 'uv sync' at the repo root for the nglab Python extension
+✅ All required toolchains found.
 ```
 
-If any of these fail, proceed to the relevant section below.
+For any `[MISS]` or `[warn]` line, follow the hint printed next to it, or the relevant section
+below. `just dev::doctor true` exits non-zero when a required tool is missing, and `just setup`
+runs it in that strict mode first. For the polyglot-specific failures (Go, C++, shared memory,
+ports, npm), go straight to [§17](#17-polyglot-toolchain--ipc-scenarios).
 
 ### Quick Fix Commands
 
@@ -53,8 +76,8 @@ If any of these fail, proceed to the relevant section below.
 | ------------------------ | ----------------------------------------------------------------- |
 | Rust not found           | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
 | Python venv missing      | `uv sync`                                                         |
-| Node modules missing     | `cd typescript && npm ci`                                         |
-| Rust extension not built | `just build-python`                                               |
+| Node modules missing     | `npm ci` (at the repo root: npm workspaces, one lockfile)         |
+| Rust extension not built | `uv run maturin develop --uv --release` (at the repo root)        |
 
 ---
 
@@ -86,6 +109,8 @@ If any of these fail, proceed to the relevant section below.
   ```bash
   sudo apt install protobuf-compiler
   ```
+- **See also**: [§17.3](#173-go-protoc-or-protoc-gen-go-missing) for `protoc-gen-go` and the
+  `uvx` fallback.
 
 #### Symptom: `error[E0433]: failed to resolve: use of undeclared crate or module`
 
@@ -103,11 +128,14 @@ If any of these fail, proceed to the relevant section below.
 #### Symptom: `ModuleNotFoundError: No module named 'nglab'`
 
 - **Cause**: The Rust extension hasn't been built/installed into the current virtual environment.
-- **Fix**:
+- **Fix** (from the repo root, whose `pyproject.toml` holds the `[tool.maturin]` config):
   ```bash
-  source .venv/bin/activate
-  just build-python # Runs maturin develop
+  uv sync                                 # creates .venv and builds nglab._nglab
+  uv run maturin develop --uv --release   # rebuild after changing Rust code
   ```
+  Don't run maturin inside `python/`. That directory is the ML submodule, and its
+  `pyproject.toml` is a setuptools project with no `[tool.maturin]` section. This is also why
+  `just build::python` (`cd python && maturin develop`) cannot build the extension.
 
 #### Symptom: `RuntimeError: PyTorch not compiled with CUDA enabled`
 
@@ -130,8 +158,10 @@ If any of these fail, proceed to the relevant section below.
 
 - **Cause**: Hydra configuration file missing or malformed.
 - **Fix**:
-  - Check that `python/src/conf/config.yaml` exists.
-  - Validate YAML syntax: `python -c "import yaml; yaml.safe_load(open('config.yaml'))"`
+  - Check that the YAML file you passed exists. The shared config is
+    `python/configs/config.yaml`. `python/src/main.py` takes a preset path as its first
+    argument; `--list-presets` lists the bundled ones.
+  - Validate YAML syntax: `python -c "import yaml; yaml.safe_load(open('python/configs/config.yaml'))"`
 
 ### 2.3 Tauri / Frontend
 
@@ -148,12 +178,12 @@ If any of these fail, proceed to the relevant section below.
 #### Symptom: `Cannot find module 'typescript'`
 
 - **Cause**: Node modules not installed.
-- **Fix**:
+- **Fix** (from the repo root; npm workspaces keep a single `package-lock.json` there):
   ```bash
-  cd typescript
-  rm -rf node_modules package-lock.json
-  npm install
+  rm -rf node_modules typescript/node_modules
+  npm ci --no-audit --no-fund
   ```
+  Don't delete `package-lock.json`. `npm ci` installs exactly what it pins.
 
 ---
 
@@ -413,7 +443,7 @@ python -m memory_profiler python/src/main.py
 - **Cause**: Multiple instances of the scraper or backend accessing `markets.db`.
 - **Fix**:
   - Ensure only one process writes to the database.
-  - Use `just reset-credentials` to clear local databases if they become corrupted.
+  - If the local credential databases become corrupted, delete them from the repo root with `rm -f assets/secrets/*.db`. This is what `just command::reset-credentials` is meant to do, but that recipe currently runs from `tools/command/`; see [§17.7](#177-just-module-recipe-fails-with-cd-dir-no-such-file-or-directory).
 
 ### 8.2 Database Corruption
 
@@ -453,7 +483,7 @@ npm run tauri dev
 ### 9.2 "arena-update" events not firing
 
 - **Cause**: The Rust backend loop is not started or the Mutex is deadlocked.
-- **Fix**: Check `src-tauri/src/main.rs` for Tokio task logs. Ensure `ArenaState` is correctly unlocked in and outside the loop.
+- **Fix**: The loop is `start_simulation` in `typescript/src-tauri/src/commands/simulation.rs`. It only emits after the frontend invokes `start_simulation`, and while `ArenaState.running` is `true`. Check the Tauri console for panics: a panic while holding the `env` mutex poisons it, and every later `lock().unwrap()` then fails. Also make sure the hook is not gated off by `useStreamingGuard` (global streaming toggle, login).
 
 ### 9.3 Charts Not Rendering
 
@@ -511,7 +541,7 @@ docker logs <container_id>
 
 | Error Message                                            | Likely Cause             | Quick Fix                            |
 | -------------------------------------------------------- | ------------------------ | ------------------------------------ |
-| `ModuleNotFoundError: No module named 'nglab'`           | Rust extension not built | `just build-python`                  |
+| `ModuleNotFoundError: No module named 'nglab'`           | Rust extension not built | `uv run maturin develop --uv --release` |
 | `error: linker 'cc' not found`                           | Missing build tools      | `sudo apt install build-essential`   |
 | `CUDA out of memory`                                     | Batch size too large     | Reduce `batch_size` in config        |
 | `RuntimeError: CUDA error: device-side assert triggered` | NaN in computation       | Check for division by zero           |
@@ -544,7 +574,7 @@ When opening an issue, provide the **"Crash Tuple"**:
 ## Steps to Reproduce
 
 1. Run `just setup`
-2. Run `just dev`
+2. Run `npm run tauri dev`
 3. Click "Start Arena"
 
 ## Expected Behavior
@@ -770,7 +800,7 @@ print(f"Action distribution: {action_counts}")
 
 | Error                        | Quick Fix                                        |
 | ---------------------------- | ------------------------------------------------ |
-| `ModuleNotFoundError: nglab` | `just build-python`                              |
+| `ModuleNotFoundError: nglab` | `uv run maturin develop --uv --release`          |
 | `CUDA out of memory`         | Reduce batch size, use gradient checkpointing    |
 | `Loss is NaN`                | Lower learning rate, check for log(0)            |
 | `NCCL timeout`               | Set `NCCL_IB_DISABLE=1`                          |
@@ -779,3 +809,230 @@ print(f"Action distribution: {action_counts}")
 | `Gradient is NaN`            | Enable `torch.autograd.set_detect_anomaly(True)` |
 | Agent not learning           | Check reward signal, normalize observations      |
 | Agent predicts constant      | Check for dead neurons, mode collapse            |
+
+---
+
+## 17. Polyglot Toolchain & IPC Scenarios
+
+These are the failures newcomers hit most often in the polyglot tiers. For the tier layout,
+see [diagrams.md](diagrams.md). For the happy-path commands, see
+[QUICKSTART.md](QUICKSTART.md).
+
+### 17.1 Rust build breaks after a dependency bump
+
+**Symptoms**: `cargo check -p nglab` worked yesterday, but fails after a Dependabot merge or a
+`cargo update`. Typical errors:
+
+- `error[E0433]: failed to resolve: could not find ...` / `error[E0412]: cannot find type ...`
+  for an item that was renamed upstream.
+- `error[E0599]: no method named ... found` for a method that now sits behind a Cargo feature.
+- `error[E0277]` / `error[E0308]` on a type that looks identical on both sides, followed by
+  ``note: perhaps two different versions of crate `rand_core` are being used?``.
+
+**Real example**: commit `fe5e4a1` (*restore build after opentelemetry 0.31 / password-hash 0.6
+bumps*) hit all three:
+
+| Breakage | Cause | Fix applied |
+| :--- | :--- | :--- |
+| `sdktrace::TracerProvider`, `Resource::new`, `with_batch_exporter(exporter, runtime::Tokio)` no longer compile | `opentelemetry_sdk` 0.31 renamed or reshaped its API | `SdkTracerProvider`, `Resource::builder().with_service_name(..)`, single-argument `with_batch_exporter` (`rust/src/logging/mod.rs`) |
+| `SpanExporterBuilder::with_tonic` not found | it is gated behind the `grpc-tonic` feature of `opentelemetry-otlp` | enable `features = ["grpc-tonic", "trace"]` in `rust/Cargo.toml` |
+| `OsRng` type mismatch in `security/auth.rs` | the direct `password-hash` 0.6 dependency clashed with the 0.5 that `argon2` 0.5 re-exports | use `argon2::password_hash::rand_core::OsRng` and drop the direct dependency |
+
+**Diagnosis**:
+
+```bash
+cargo tree -p nglab -d                   # crates present in more than one version
+cargo tree -p nglab -i password-hash     # who pulls in which version (works for any crate)
+git log -p -1 -- Cargo.lock              # what the bump actually changed
+```
+
+**Fixes**, in order of preference:
+
+1. Follow the upstream CHANGELOG or migration guide and update the call sites.
+2. Bump coupled crates **together**. The `opentelemetry*` crates share a minor version, and
+   `tracing-opentelemetry` pairs with them.
+3. Use the version a parent crate re-exports (as with `argon2::password_hash`) instead of
+   adding your own direct dependency.
+4. As a temporary measure, pin back with `cargo update -p <crate> --precise <old-version>` and
+   open an issue.
+
+### 17.2 Tauri on Linux: webkit2gtk-4.1 / javascriptcoregtk not found
+
+**Symptom**: `npm run tauri dev` or `cargo check -p tauri-app` fails in a `*-sys` build
+script. For example:
+
+```text
+The system library `webkit2gtk-4.1` required by crate `webkit2gtk-sys` was not found.
+The file `webkit2gtk-4.1.pc` needs to be installed and the PKG_CONFIG_PATH environment
+variable must contain its parent directory.
+```
+
+The same error appears for `javascriptcoregtk-4.1` and `libsoup-3.0`.
+
+**Cause**: Tauri 2 links against the system WebKitGTK **4.1** and libsoup 3. Their development
+headers are not installed. The older 4.0 packages don't satisfy it, and neither does Ubuntu
+20.04, which has no 4.1 at all.
+
+**Fix** (the Tauri 2 Linux prerequisites):
+
+```bash
+# Debian / Ubuntu 22.04+
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev \
+  libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+# Fedora
+sudo dnf install webkit2gtk4.1-devel openssl-devel curl wget file \
+  libappindicator-gtk3-devel librsvg2-devel libxdo-devel
+sudo dnf group install "c-development"
+
+# Arch
+sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl \
+  appmenu-gtk-module libappindicator-gtk3 librsvg xdotool
+```
+
+**Verify**: `pkg-config --modversion webkit2gtk-4.1` (`just dev::doctor` runs the same check).
+
+**Related**: the window opens blank, or the log shows `Failed to create GBM buffer` (common
+with NVIDIA drivers or under Wayland). Start it with
+`WEBKIT_DISABLE_DMABUF_RENDERER=1 npm run tauri dev`.
+
+You can still develop the UI without these packages: `npm run dev --prefix typescript` serves
+the React app in a browser at http://localhost:1420, with no Rust backend.
+
+### 17.3 Go, protoc or protoc-gen-go missing
+
+| Symptom | Fix |
+| :--- | :--- |
+| `go: command not found` | Install Go 1.26+ from https://go.dev/dl and put it on `PATH` |
+| `go: go.mod requires go >= 1.26 (running go 1.2x; GOTOOLCHAIN=local)` | Your Go is older than `go.work`/`go.mod` require. Upgrade, or unset `GOTOOLCHAIN=local` so the default `GOTOOLCHAIN=auto` downloads the right toolchain |
+| `protoc: command not found` | `sudo apt install protobuf-compiler` / `brew install protobuf`. Without a system install, use `uvx --from grpcio-tools python -m grpc_tools.protoc` (same CLI; bundles its own `libprotoc`; has no built-in C++ generator) |
+| `protoc-gen-go: program not found or is not executable` … `--go_out: protoc-gen-go: Plugin failed with status code 1.` | `go install google.golang.org/protobuf/cmd/protoc-gen-go@latest` (also run by `just dev::install-tools`), then add `$(go env GOPATH)/bin` to `PATH` |
+| ``Could not find `protoc`. If `protoc` is installed, try setting the `PROTOC` environment variable…`` (from a Rust `build.rs` using `prost-build`) | Install `protoc` as above, or export `PROTOC=/path/to/protoc` |
+
+The Protobuf schema and the codegen layout per language are described in
+[ADR 0013](adr/0013-polyglot-ipc-contracts.md) and
+[schema_protobuf.md](../moon/roadmaps/schema_protobuf.md).
+
+### 17.4 Shared memory: `shm_open failed` or stale segments in `/dev/shm`
+
+The C++ HFT daemon is the single writer of a POSIX shared-memory segment. The default name is
+`/nglab_hft_metrics`, which appears on Linux as `/dev/shm/nglab_hft_metrics`. It creates the
+segment with `shm_open(O_CREAT | O_RDWR, 0600)` and `shm_unlink`s it on a **clean** exit
+(bounded `--iters` run, SIGINT, or SIGTERM).
+
+**Symptom A: the daemon aborts on start.**
+
+```text
+terminate called after throwing an instance of 'std::runtime_error'
+  what():  shm_open failed for /nglab_hft_metrics
+Aborted (core dumped)
+```
+
+- **Cause**: a segment with that name already exists and you can't open it read-write. Usually
+  it was created by another user or by a `sudo` run (mode `0600` admits only its owner), or its
+  mode was changed.
+- **Diagnose**: `ls -l /dev/shm/nglab_hft_metrics`
+- **Fix**: remove it as its owner (`rm /dev/shm/nglab_hft_metrics`, or `sudo rm` if root owns
+  it). Don't run the daemon with `sudo`. To keep users apart, give each their own name:
+  `./cpp/build/hft_daemon --shm=/nglab_hft_metrics_$USER`.
+- POSIX names must start with `/` and contain no other `/`.
+
+**Symptom B: metrics are frozen, or a 64-byte segment lingers after the daemon is gone.**
+
+- **Cause**: the daemon was killed with `SIGKILL` (`kill -9`, the OOM killer, a crash), so its
+  destructor never ran. The segment stays in `/dev/shm` with its last stable `seq`, and a
+  reader keeps returning that last snapshot.
+- **Diagnose**: `ls -l /dev/shm/ | grep nglab`, then
+  `fuser -v /dev/shm/nglab_hft_metrics` (or `lsof /dev/shm/nglab_hft_metrics`) to see whether
+  any process still maps it.
+- **Fix**: restarting the daemon is safe. It reopens the segment, resets the block and unlinks
+  it on clean exit. If nothing maps the segment, you can also delete it with
+  `rm /dev/shm/nglab_hft_metrics`.
+
+**Symptom C: a reader finds no segment at all.** A bounded run (`--iters=N`, the default 100)
+unlinks the segment when it finishes. To attach a reader, keep the writer alive with
+`--spin`.
+
+**Rules that prevent most shm bugs:**
+
+- **One writer per name.** The seqlock is only correct with a single writer, so two daemons on
+  the same `--shm` name corrupt each other's snapshots. Give each daemon a distinct name.
+- **Containers have their own `/dev/shm`.** The writer and reader must share an IPC namespace:
+  `docker run --ipc=host`, or `--ipc=container:<writer>`.
+
+### 17.5 Address already in use: ports 1420, 1421 and the loopback port
+
+| Symptom | Cause | Fix |
+| :--- | :--- | :--- |
+| `Error: Port 1420 is already in use` from Vite (`npm run tauri dev` / `npm run dev`) | `vite.config.ts` pins port 1420 with `strictPort: true` because Tauri expects a fixed dev URL. A previous `vite`/`tauri dev` is still running | `ss -ltnp 'sport = :1420'` (or `lsof -iTCP:1420 -sTCP:LISTEN`), then stop that process |
+| HMR websocket fails on 1421 | Port 1421 is used only when `TAURI_DEV_HOST` is set (mobile or remote dev) | Free 1421 the same way, or unset `TAURI_DEV_HOST` |
+| `crypto-daemon: exited with error: loopback: bind 127.0.0.1:54321: listen tcp 127.0.0.1:54321: bind: address already in use` | Another daemon, or an earlier `go run ./cmd/crypto-daemon`, holds that port | Pick another `--port` (any free port above 1024), or stop the old process. In the full system the Rust hub chooses a free port, so this only happens with manual runs |
+| `crypto-daemon: --port is required (the Rust backend supplies a dynamic port)` | The daemon was started without `--port` | Pass `--port=<n>` |
+| `npm run cy:e2e` waits forever for `http://localhost:5173` | `cypress.config.ts` and the `cy:e2e` script assume Vite's default port 5173, but this project's Vite serves on 1420 | Run `npx start-server-and-test dev http://localhost:1420 cy:run` inside `typescript/` with `CYPRESS_BASE_URL=http://localhost:1420` |
+| `Address already in use` for port 29500 | `torch.distributed` rendezvous | See [§14.2](#142-port-already-in-use) |
+
+### 17.6 `npm warn install-scripts`: packages have install scripts not yet covered by allowScripts
+
+**Symptom** (every `npm ci` / `npm install` with npm 11):
+
+```text
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   cypress@15.20.0 (postinstall: node dist/index.js --exec install)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+```
+
+**Cause**: npm 11 blocks dependency lifecycle scripts unless the root `package.json` lists the
+package in `allowScripts`. Here the only one is Cypress, whose `postinstall` downloads the
+Cypress test-runner binary.
+
+**Impact**: the install itself succeeded, and the app, Vite and Vitest are unaffected. Only
+Cypress E2E runs fail, with *"The cypress npm package is installed, but the Cypress binary is
+missing."*
+
+**Fix** (choose one):
+
+```bash
+npx cypress install                    # one-off: fetch the binary on your machine only
+npm install-scripts approve cypress    # maintainers: records a pinned allowScripts entry in the
+                                       #   root package.json (commit it)
+npm install-scripts deny cypress       # maintainers: silence it permanently if E2E is not used
+```
+
+`npm install-scripts` is unaware of workspaces, so run it at the repo root. Don't pass
+`--ignore-scripts` globally to hide the warning: it would also skip scripts you have approved.
+
+### 17.7 `just` module recipe fails with `cd: <dir>: No such file or directory`
+
+**Symptom**:
+
+```text
+$ just crypto::lint
+cd go && gofmt -l . && go vet ./...
+bash: line 1: cd: go: No such file or directory
+error: Recipe `lint` failed on line 21 with exit code 1
+```
+
+**Cause**: `just` runs a module's recipes (`mod crypto "tools/crypto/justfile"`) from the
+**module file's directory**, `tools/crypto/`, not from the repo root. Any recipe that uses a
+root-relative path fails:
+
+- `cd go`, `cd python`, `cd typescript`
+- `cmake -S cpp`, `./cpp/build/...`
+- `./scripts/...`
+
+So do the root shorthands that delegate to those recipes (for example `just crypto-run`,
+`just hft-build`, `just serve`). Recipes that only call `cargo` still work, because Cargo
+searches parent directories for the workspace.
+
+**Workaround**: run the underlying command from the repo root. [QUICKSTART.md](QUICKSTART.md)
+lists each one, with the matching recipe in a trailing comment.
+
+**Fix** (for the module's owner): add this to the module's justfile, as
+`tools/dev/justfile` already does (requires just ≥ 1.33):
+
+```just
+set working-directory := "../.."
+```
+
+That makes every recipe in the module run from the repo root.

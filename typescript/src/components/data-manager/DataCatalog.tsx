@@ -4,7 +4,6 @@ import {
   Database, 
   Trash2, 
   ExternalLink, 
-  FileText, 
   Search, 
   Clock, 
   HardDrive,

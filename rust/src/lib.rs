@@ -59,12 +59,17 @@ pub mod execution;
 pub mod functions;
 /// Health check and status reporting.
 pub mod health;
+/// Daemon hub: supervises the Go and C++ daemons and reads their loopback and
+/// shared-memory feeds (ADR-0013).
+pub mod hub;
 /// Logging and tracing infrastructure.
 pub mod logging;
 /// Telemetry and metrics collection.
 pub mod metrics;
 pub mod models;
 pub mod moon;
+/// Generated `nglab.v1` Protobuf types (from `proto/`) and the loopback frame codec.
+pub mod pb;
 pub mod security;
 pub mod simulation;
 pub mod utils;

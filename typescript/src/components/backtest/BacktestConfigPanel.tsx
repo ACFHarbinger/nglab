@@ -1,5 +1,5 @@
 
-import { Calendar, DollarSign, BarChart } from "lucide-react";
+import { DollarSign, BarChart } from "lucide-react";
 
 export interface BacktestConfig {
     startDate: string;

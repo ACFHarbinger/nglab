@@ -7,7 +7,7 @@ import { useState } from "react";
  * @module components/dashboard/MarketStatsWidget
  * @description High-level overview of global market volume, active traders, and peak activity times.
  */
-import { ExternalLink, Twitter, Info, Radio } from "lucide-react";
+import { ExternalLink, AtSign, Info, Radio } from "lucide-react";
 import { useStreamingGuard } from "../../hooks/useStreamingGuard";
 import clsx from "clsx";
 
@@ -227,7 +227,7 @@ export function GlobalActivityWidget() {
               )}
             >
               {tab === "OSINT" && <Radio size={10} />}
-              {tab === "Twitter" && <Twitter size={10} />}
+              {tab === "Twitter" && <AtSign size={10} />}
               {tab}
               {tab === "OSINT" && (
                 <span className="bg-rose-500 text-white text-[8px] px-1 rounded-full ml-1">
@@ -270,7 +270,7 @@ export function GlobalActivityWidget() {
                 {/* Tags Row */}
                 <div className="flex items-center gap-2 mb-2">
                   <span className="flex items-center gap-1 text-[9px] bg-slate-800 text-sky-400 px-1.5 py-0.5 rounded border border-slate-700">
-                    <Twitter size={8} /> {news.source}
+                    <AtSign size={8} /> {news.source}
                   </span>
                   <span
                     className={clsx(

@@ -1,0 +1,44 @@
+// NGLab universal schema: positions and account balances.
+//
+// Evolution is additive-only within nglab.v1 (see proto/README.md).
+// The C++ hot path mirrors Position as `nglab::pod::PositionPod` in
+// cpp/include/nglab_pod.hpp (mapping: docs/adr/0013-polyglot-ipc-contracts.md).
+syntax = "proto3";
+
+package nglab.v1;
+
+option go_package = "github.com/ACFHarbinger/nglab/go/internal/pb;pb";
+
+// A net position in one instrument on one venue. Every Position frame is a
+// full snapshot: consumers replace their copy keyed by (venue, symbol).
+message Position {
+  // Instrument, canonical upper-case BASE-QUOTE form (e.g. "BTC-USDT"), at most 24 bytes.
+  string symbol = 1;
+  // Lower-case venue identifier, at most 16 bytes.
+  string venue = 2;
+  // Signed net quantity in base units: > 0 long, < 0 short, 0 flat.
+  double qty = 3;
+  // Volume-weighted average entry price of the open quantity (0 when flat).
+  double avg_price = 4;
+  // Mark-to-market PnL of the open quantity, in quote currency.
+  double unrealized_pnl = 5;
+  // Cumulative realized PnL since the position was opened, in quote currency.
+  double realized_pnl = 6;
+  // Time of the snapshot, nanoseconds since the Unix epoch (UTC).
+  int64 ts_nanos = 7;
+}
+
+// Balance of one asset on one venue account. Full snapshot keyed by
+// (venue, asset); total = free + locked.
+message BalanceUpdate {
+  // Lower-case venue identifier, at most 16 bytes.
+  string venue = 1;
+  // Upper-case asset ticker (e.g. "USDT", "BTC").
+  string asset = 2;
+  // Amount available for new orders or withdrawal.
+  double free = 3;
+  // Amount reserved by open orders or pending withdrawals.
+  double locked = 4;
+  // Time of the snapshot, nanoseconds since the Unix epoch (UTC).
+  int64 ts_nanos = 5;
+}

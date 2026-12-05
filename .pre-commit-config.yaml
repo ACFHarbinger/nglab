@@ -1,36 +1,64 @@
-# Global exclusion for directories that should never be touched by quality checks
+# NGLab pre-commit hooks (https://pre-commit.com)
+#
+#   pre-commit install                                   # installs the pre-commit + pre-push git hooks
+#   pre-commit run --all-files                           # fast, file-scoped hooks (commit stage)
+#   pre-commit run --all-files --hook-stage pre-push     # slow, whole-project hooks (push stage)
+#
+# Fast formatters/linters run on `git commit` against the staged files. Slow
+# whole-project checks (clippy, mypy, pip-audit) run on `git push`.
+#
+# Pushes are gated: clippy runs with `-D warnings` and mypy must pass whenever
+# the pushed commits touch .rs/.py files. While pre-existing warnings remain,
+# skip a single hook instead of all of them (avoid `--no-verify`):
+#   SKIP=cargo-clippy,mypy git push
+#
+# The prettier hook rewrites every TS/JS file it touches; most of typescript/
+# is not prettier-formatted yet, so expect a formatting-only diff on first edit.
+#
+# Notes:
+#   * python/ is a git submodule (its own repo with its own hooks); git never
+#     lists its files to this config, and the Python hooks also exclude it
+#     explicitly.
+#   * TypeScript, Go and Rust hooks use the toolchains you already have
+#     (`npm ci` at the repo root, `go`, `cargo`).
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+# Global exclusion for paths that should never be touched by quality checks
 exclude: |
   (?x)^(
     build/|
     node_modules/|
     \.venv/|
     \.git/|
-    \.github/
+    typescript/docs/
   )
 
 repos:
-  # Python: Ruff for linting and formatting
+  # Python: Ruff for linting and formatting (superproject .py files only;
+  # python/ is a submodule). Keep `rev` in sync with ruff in uv.lock.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.2
+    rev: v0.14.13
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix, --exit-non-zero-on-fix]
         types_or: [python, pyi]
-        stages: [post-commit]
+        exclude: ^python/
       - id: ruff-format
         types_or: [python, pyi]
-        stages: [post-commit]
+        exclude: ^python/
 
-  # Python: Black for formatting
+  # Python: Black for formatting (keep `rev` in sync with black in uv.lock)
   - repo: https://github.com/psf/black
-    rev: 25.1.0
+    rev: 26.10.1
     hooks:
       - id: black
         types_or: [python, pyi]
-        stages: [post-commit]
-  # Python: Type checking with mypy
+        exclude: ^python/
+
+  # Python: Type checking with mypy (slow: heavy stub/runtime deps)
   - repo: https://github.com/pre-commit/mirrors-mypy
-    rev: v1.14.1
+    rev: v1.19.1
     hooks:
       - id: mypy
         args: [--ignore-missing-imports, --check-untyped-defs]
@@ -41,7 +69,8 @@ repos:
           - numpy
           - pydantic
         types: [python]
-        stages: [post-commit]
+        exclude: ^python/
+        stages: [pre-push]
 
   # Python: Security audit
   - repo: https://github.com/pypa/pip-audit
@@ -50,9 +79,9 @@ repos:
       - id: pip-audit
         args: ["--local"]
         files: ^python/.*$
-        stages: [post-commit]
+        stages: [pre-push]
 
-  # Rust: Formatting and Linting
+  # Rust: Formatting (commit) and Linting (push)
   - repo: local
     hooks:
       - id: cargo-fmt
@@ -62,7 +91,6 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
-        stages: [post-commit]
       - id: cargo-clippy
         name: cargo clippy
         description: Lint Rust code with clippy
@@ -70,17 +98,50 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
-        stages: [post-commit]
+        stages: [pre-push]
 
-  # TypeScript/JavaScript: Prettier for formatting
-  # Strictly restricted to TS/JS to avoid touching MD, JSON, YAML, etc.
-  - repo: https://github.com/pre-commit/mirrors-prettier
-    rev: v4.0.0-alpha.8
+  # TypeScript/JavaScript (typescript/ only). Generated protobuf code
+  # (typescript/src/pb/) and the Tauri Rust crate are excluded.
+  - repo: local
     hooks:
       - id: prettier
+        name: prettier (typescript/)
+        description: Format TS/JS sources with Prettier
+        entry: prettier --write --ignore-unknown
+        language: node
+        additional_dependencies: ["prettier@3.10.1"]
         types_or: [ts, tsx, javascript, jsx]
-        exclude: '^(package-lock\.json|.*\.lock)$'
-        stages: [post-commit]
+        files: ^typescript/
+        exclude: ^typescript/(src-tauri|src/pb)/
+      - id: eslint
+        name: eslint (typescript/)
+        description: Lint TS/JS sources with the typescript/eslint.config.js rules (needs `npm ci`)
+        # ESLint runs from typescript/ so its flat config and plugins resolve;
+        # the `typescript/` prefix is stripped from each staged path.
+        entry: >-
+          bash -c 'cd typescript && exec npx --no-install eslint --no-warn-ignored "${@#typescript/}"' --
+        language: system
+        types_or: [ts, tsx, javascript, jsx]
+        files: ^typescript/
+        exclude: ^typescript/(src-tauri|src/pb)/
+
+  # Go: Formatting and vetting (go/ only)
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: gofmt (go/)
+        description: Format Go code with gofmt (lists and rewrites unformatted files)
+        entry: gofmt -l -w
+        language: system
+        types: [go]
+        files: ^go/
+      - id: go-vet
+        name: go vet (go/)
+        description: Run go vet over the crypto daemon module
+        entry: bash -c 'cd go && go vet ./...'
+        language: system
+        files: ^go/(.*\.go|go\.mod|go\.sum)$
+        pass_filenames: false
 
   # Kotlin: Formatting with Gradle/ktlint
   - repo: local
@@ -92,7 +153,6 @@ repos:
         language: system
         files: ^android/.*$
         pass_filenames: false
-        stages: [post-commit]
 
   # General: Trailing whitespace and EOF fixes
   # Strictly restricted to core language files
@@ -100,27 +160,19 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
-        types_or: [python, pyi, rust, ts, tsx, javascript, jsx, kotlin]
-        stages: [post-commit]
+        types_or: [python, pyi, rust, ts, tsx, javascript, jsx, kotlin, go, c++]
       - id: end-of-file-fixer
-        types_or: [python, pyi, rust, ts, tsx, javascript, jsx, kotlin]
-        stages: [post-commit]
+        types_or: [python, pyi, rust, ts, tsx, javascript, jsx, kotlin, go, c++]
       - id: check-added-large-files
         args: [--maxkb=1000]
-        stages: [post-commit]
       - id: check-merge-conflict
-        stages: [post-commit]
       - id: mixed-line-ending
         args: [--fix=lf]
-        types_or: [python, pyi, rust, ts, tsx, javascript, jsx, kotlin]
-        stages: [post-commit]
+        types_or: [python, pyi, rust, ts, tsx, javascript, jsx, kotlin, go, c++]
       - id: check-yaml
         args: [--unsafe]
-        files: ^\.github/.*$ # Only check GitHub workflow YAMLs if needed
-        stages: [post-commit]
+        files: ^(\.github/.*|\.pre-commit-config)\.ya?ml$
       - id: check-toml
-        files: ^(pyproject\.toml|Cargo\.toml)$
-        stages: [post-commit]
+        files: ^(pyproject\.toml|Cargo\.toml|deny\.toml)$
       - id: check-json
-        files: ^(package\.json|tsconfig\.json)$
-        stages: [post-commit]
+        files: ^(package\.json|tsconfig\.json|typedoc\.json)$

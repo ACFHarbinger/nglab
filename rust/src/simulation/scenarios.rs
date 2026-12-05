@@ -1,3 +1,12 @@
+//! Scenario analysis and stress testing.
+//!
+//! - `ScenarioEngine` applies deterministic what-if shocks (`Scenario`: a
+//!   price shock, a volatility spike, or a combined crash) to a cloned
+//!   `OptionsMarket` and re-prices its Greeks, leaving the baseline intact.
+//! - `MonteCarlo` simulates geometric Brownian motion paths for one asset
+//!   and summarizes the final-price distribution (mean, standard deviation,
+//!   95% VaR and CVaR).
+
 use crate::simulation::options::OptionsMarket;
 
 use rand_distr::{Distribution, Normal};
@@ -43,7 +52,13 @@ impl ScenarioEngine {
         }
     }
 
-    /// Apply a scenario and return the modified market state
+    /// Apply a scenario and return the modified market state.
+    ///
+    /// The initial market is cloned, so the engine can apply many scenarios
+    /// to the same baseline. Greeks are recomputed at time 0, not at the
+    /// market's actual current time, so every contract is priced as if no
+    /// time had passed since time 0. A scenario naming an unknown asset
+    /// changes nothing.
     pub fn apply_scenario(&self, scenario: &Scenario) -> OptionsMarket {
         let mut market = self.initial_market.clone(); // In real usage, cloning might be expensive
 
@@ -88,7 +103,8 @@ pub struct MonteCarloResult {
     pub var_95: f64,
     /// Conditional VaR (95%).
     pub cvar_95: f64,
-    /// Optional: store full paths.
+    /// Every simulated path, including the initial price. Always stored,
+    /// so memory grows as `num_simulations * (time_steps + 1)`.
     pub paths: Vec<Vec<f64>>,
 }
 
@@ -112,7 +128,16 @@ impl MonteCarlo {
         }
     }
 
-    /// Run GBM simulation for a single asset
+    /// Run GBM simulation for a single asset.
+    ///
+    /// Uses the exact log-normal step so prices stay positive for any `dt`.
+    /// VaR and CVaR are reported as losses in price units relative to
+    /// `initial_price`, taken at the 5th percentile of final prices. Draws
+    /// from the thread-local RNG, so results are not reproducible run to
+    /// run. Panics if `num_simulations` is 0.
+    ///
+    /// Time is O(num_simulations * time_steps + num_simulations * log
+    /// num_simulations) for the path generation and the percentile sort.
     pub fn run(&self, initial_price: f64, drift: f64, vol: f64) -> MonteCarloResult {
         let mut rng = rand::rng();
         let normal = Normal::new(0.0, 1.0).unwrap();

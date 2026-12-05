@@ -1,26 +1,45 @@
 # tools/hft — C++ HFT Native Loop (Tier 1 / Hot Path).
 #
 # All ultra-low-latency execution is C++. IPC to Rust is shared memory only.
+# Module recipes run in tools/hft, so every path is anchored at the repo root.
+# Build trees live under cpp/build* (git-ignored). Override the location with
+# NGLAB_HFT_BUILD_DIR (an absolute path, e.g. "$PWD/target/cpp").
 
 set shell := ["bash", "-c"]
 
-build_dir := "cpp/build"
+root := parent_directory(parent_directory(source_directory()))
+src_dir := root / "cpp"
+build_dir := env_var_or_default("NGLAB_HFT_BUILD_DIR", root / "cpp/build")
+debug_dir := build_dir + "-debug"
+asan_dir := build_dir + "-asan"
 
-# Configure + build (release, native arch)
+# Configure + build (release, native arch, LTO)
 build:
-    cmake -S cpp -B {{build_dir}} -DCMAKE_BUILD_TYPE=Release
-    cmake --build {{build_dir}} -j
+    cmake -S "{{src_dir}}" -B "{{build_dir}}" -DCMAKE_BUILD_TYPE=Release
+    cmake --build "{{build_dir}}" -j
 
-# Run the HFT daemon (writes metrics into shared memory for the Rust reader)
+# Run the HFT daemon (writes MetricsBlock v1 into shared memory for the Rust reader)
 run *args:
-    ./{{build_dir}}/hft_daemon {{args}}
+    "{{build_dir}}/hft_daemon" {{args}}
 
-# Configure + build + run tests
+# Configure + build (debug) + run all tests
 test:
-    cmake -S cpp -B {{build_dir}} -DCMAKE_BUILD_TYPE=Debug
-    cmake --build {{build_dir}} -j
-    ctest --test-dir {{build_dir}} --output-on-failure
+    cmake -S "{{src_dir}}" -B "{{debug_dir}}" -DCMAKE_BUILD_TYPE=Debug
+    cmake --build "{{debug_dir}}" -j
+    ctest --test-dir "{{debug_dir}}" --output-on-failure
 
-# Clean the CMake build tree
+# Build + test under AddressSanitizer and UndefinedBehaviorSanitizer
+test-asan:
+    cmake -S "{{src_dir}}" -B "{{asan_dir}}" -DCMAKE_BUILD_TYPE=Debug "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-omit-frame-pointer"
+    cmake --build "{{asan_dir}}" -j
+    ctest --test-dir "{{asan_dir}}" --output-on-failure
+
+# Build (release) and run the micro-benchmark; extra args go to hft_bench (e.g. --cpu=3 --gate-p99-ns=200)
+bench *args:
+    cmake -S "{{src_dir}}" -B "{{build_dir}}" -DCMAKE_BUILD_TYPE=Release -DNGLAB_BUILD_BENCH=ON
+    cmake --build "{{build_dir}}" -j
+    "{{build_dir}}/hft_bench" {{args}}
+
+# Remove the CMake build trees
 clean:
-    rm -rf {{build_dir}}
+    rm -rf "{{build_dir}}" "{{debug_dir}}" "{{asan_dir}}"

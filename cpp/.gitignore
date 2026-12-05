@@ -1,0 +1,2 @@
+# CMake build trees created by tools/hft/justfile (build, build-debug, build-asan, ...)
+/build*/

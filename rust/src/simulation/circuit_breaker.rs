@@ -1,3 +1,18 @@
+//! Volatility circuit breaker for the simulated venue.
+//!
+//! Real exchanges pause continuous trading after an outsized price move so
+//! that participants can re-price instead of trading into a cascade. The
+//! `CircuitBreaker` reproduces that: when the price moves more than
+//! `price_threshold_pct` away from a *base price*, trading halts for
+//! `halt_duration_steps` steps.
+//!
+//! After a trip the base price is reset to the price that caused it. Why:
+//! measuring the next move from the new level means one large move causes
+//! one halt; measuring from the stale pre-move level would re-trip the
+//! breaker on every check after the halt ends.
+//!
+//! `check` is O(1) and the breaker holds O(1) state.
+
 use serde::{Deserialize, Serialize};
 
 /**
@@ -45,7 +60,9 @@ impl CircuitBreaker {
     /**
      * Check if a price move triggers a halt.
      *
-     * Returns true if trading is halted.
+     * Returns true if trading is halted, either by an earlier trip that has
+     * not expired yet or by `current_price` moving more than the threshold
+     * away from the base price. A new trip also re-bases on `current_price`.
      */
     pub fn check(&mut self, current_price: f64, current_step: u64) -> bool {
         if self.halt_until_step > current_step {

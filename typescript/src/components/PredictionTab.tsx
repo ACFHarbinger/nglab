@@ -32,6 +32,7 @@ import {
   HoltWintersParamsSchema,
 } from "../validation";
 import ExplanationView, { ExplanationData } from "./explanations/ExplanationView";
+import { ModelSelect } from "./models/ModelSelect";
 
 /**
  * Interface representing a row from a CSV file.
@@ -87,6 +88,8 @@ export default function PredictionTab({
   activeMarket,
 }: PredictionTabProps) {
   const [activeModel, setActiveModel] = useState<ActiveModelType>("arima");
+  // Trained model used for inference; "" defers to the globally active model.
+  const [trainedModelName, setTrainedModelName] = useState("");
   const [dataSource, setDataSource] = useState<"csv" | "live">("csv");
   const [liveHistory, setLiveHistory] = useState<CsvRow[]>([]);
   const latestPricesRef = useRef(livePrices);
@@ -451,9 +454,9 @@ export default function PredictionTab({
           break;
         }
         case "trained_model": {
-          // Pass null for modelName to use the global active model
+          // null modelName falls back to the global active model
           const res = await invoke<number[]>("predict_trained_model", {
-            modelName: null, 
+            modelName: trainedModelName || null,
             inputData: dataValues, 
           });
           result = res;
@@ -594,6 +597,10 @@ export default function PredictionTab({
             </div>
 
             <div className="pt-4 border-t border-slate-800 space-y-4">
+              {activeModel === "trained_model" && (
+                <ModelSelect value={trainedModelName} onChange={setTrainedModelName} />
+              )}
+
               {activeModel === "arima" && (
                 <div className="grid grid-cols-3 gap-2">
                   <div className="space-y-1">

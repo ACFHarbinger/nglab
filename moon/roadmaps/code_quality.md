@@ -14,12 +14,14 @@ Completed items move to [`docs/CHANGELOG.md`](../../docs/CHANGELOG.md).
 
 ### Rust (critical) — ~100 `missing_docs` warnings from `cargo doc`
 
-- [ ] `simulation/` (13 files): module-level `//!` docs + all public APIs.
-- [ ] `execution/` (6): algorithm docs with complexity analysis.
-- [ ] `web/exchanges/` (5): trait documentation + integration guides.
-- [ ] `models/` (6): ML inference pipeline documentation.
-- [ ] `security/` (4): security-model explanation.
-- [ ] Enforce `#![warn(missing_docs)]` in `lib.rs` **in CI** (attribute already present).
+- [x] `simulation/` (13 files): module-level `//!` docs + all public APIs.
+- [x] `execution/` (6): algorithm docs with complexity analysis.
+- [x] `web/exchanges/` (5): trait documentation + integration guides.
+- [x] `models/` (6): ML inference pipeline documentation.
+- [ ] `security/` (4): security-model explanation. (partial: no `missing_docs` warnings remain, but
+      there is no threat-model write-up yet.)
+- [x] Enforce `#![warn(missing_docs)]` in `lib.rs` **in CI** (attribute already present). (ci.yml
+      `rust-missing-docs` gate; `cargo check -p nglab --lib` now reports 0 warnings.)
 
 ### Python
 
@@ -30,26 +32,30 @@ Completed items move to [`docs/CHANGELOG.md`](../../docs/CHANGELOG.md).
 
 ### TypeScript
 
-- [ ] JSDoc for all exported components (priority: hooks, complex components).
-- [ ] Document props interfaces with `@param` (focus `terminal/`, `charts/`).
-- [ ] `@example` blocks for complex hooks (`useArena`, `usePolymarket`, `useStreaming`).
-- [ ] A `README.md` per feature folder.
+- [ ] JSDoc for all exported components (priority: hooks, complex components). (partial: every hook
+      plus `charts/` and `terminal/` are documented; other component folders are not.)
+- [x] Document props interfaces with `@param` (focus `terminal/`, `charts/`).
+- [x] `@example` blocks for complex hooks (`useArena`, `usePolymarket`, `useStreaming`).
+- [x] A `README.md` per feature folder.
 
 ### Visual diagrams (Mermaid, in `docs/`)
 
-- [ ] System architecture (Rust ↔ Python ↔ TypeScript).
-- [ ] Data flow (Order → Arena → CLOB → Fill).
-- [ ] Training pipeline (Gym → Policy → Training Loop).
-- [ ] Streaming architecture (WebSocket → Events → UI).
+- [x] System architecture (Rust ↔ Python ↔ TypeScript). (`docs/diagrams.md`, incl. Go/C++ tiers.)
+- [x] Data flow (Order → Arena → CLOB → Fill).
+- [x] Training pipeline (Gym → Policy → Training Loop).
+- [x] Streaming architecture (WebSocket → Events → UI).
 
 ## §2 — Naming & Code Clarity
 
-- [ ] Rename `rust/src/moon/` → `scrapers/` (or `data_ingestion/`) — cryptic name, high impact.
+- [ ] ~~Rename `rust/src/moon/` → `scrapers/` (or `data_ingestion/`) — cryptic name, high impact.~~
+      **Obsolete:** `rust/src/moon/` holds forecasting models (ARIMA, GARCH, Prophet, exponential
+      smoothing), not scrapers (those live in `rust/src/web/`). At most rename it to `forecasting/`.
 - [ ] Split `MultiAssetEnv` → `MultiAssetEnv` + `PortfolioManager` (overloaded responsibility).
 - [ ] `ArenaUpdate` → `SimulationState`/`StepResult`; `AlgoOrderWidget` → `AlgorithmicOrderWidget`.
 - [ ] Extract scattered magic numbers to named constants.
-- [ ] Add "why" inline comments to the high-value algorithms: `orderbook.rs` (price-time priority),
+- [x] Add "why" inline comments to the high-value algorithms: `orderbook.rs` (price-time priority),
       `gym.rs` (reward/observation), `features.rs` (feature engineering), `streaming.rs` (reconnect/backoff).
+      (There is no Rust `features.rs`; the other three are done.)
 
 ## §3 — Architecture
 
@@ -59,6 +65,7 @@ Completed items move to [`docs/CHANGELOG.md`](../../docs/CHANGELOG.md).
       `simulation/`; keep `simulation/` as environment orchestration only.
 - [ ] Add an **`infrastructure/`** layer (`exchanges/`, `storage/`, `streaming/`).
 - [ ] Trait-based exchange abstraction (`Exchange`, `DataProvider`) replacing scattered concretes.
+      (partial: `Exchange` trait + `ExchangeManager` exist and are documented; no `DataProvider`.)
 - [ ] Layered error hierarchy: `domain` / `infrastructure` / `application` errors with `From` impls.
 
 > Note: some of these (crypto exchanges, streaming) intersect the polyglot migration — new
@@ -78,27 +85,30 @@ Completed items move to [`docs/CHANGELOG.md`](../../docs/CHANGELOG.md).
 
 ## §4 — Code Cleanup
 
-- [ ] Rust: fix unused `slice_qty` (`execution/pov.rs`), `remaining_qty` (`execution/twap.rs`),
+- [x] Rust: fix unused `slice_qty` (`execution/pov.rs`), `remaining_qty` (`execution/twap.rs`),
       unnecessary `mut` (`simulation/paper_trading.rs`), dead `symbol`/`instrument_name`
       (`web/exchanges/{binance,deribit}.rs`).
 - [ ] TypeScript: remove unused imports; extract magic numbers to `constants.ts`; consolidate mock
-      generators into `__mocks__/`; unify button styling into a `shared/Button`.
+      generators into `__mocks__/`; unify button styling into a `shared/Button`. (partial: unused
+      imports removed and `tsc` is clean; the other three parts are open.)
 
 ## §5 — Developer Experience
 
-- [ ] pre-commit: add Python/TS checks (currently partial).
-- [ ] Add `cargo-deny` (dep audit), `typedoc` (TS docs), `cargo tarpaulin` (Rust coverage) to CI.
-- [ ] Commit a recommended `.vscode/settings.json` (rust-analyzer clippy, ruff, prettier, format-on-save).
-- [ ] Onboarding: `QUICKSTART.md` (5-min setup), `just setup`, `GLOSSARY.md` (CLOB, LOB, slippage,
+- [x] pre-commit: add Python/TS checks (currently partial).
+- [x] Add `cargo-deny` (dep audit), `typedoc` (TS docs), `cargo tarpaulin` (Rust coverage) to CI.
+- [x] Commit a recommended `.vscode/settings.json` (rust-analyzer clippy, ruff, prettier, format-on-save).
+- [x] Onboarding: `QUICKSTART.md` (5-min setup), `just setup`, `GLOSSARY.md` (CLOB, LOB, slippage,
       Sharpe…), documented `.env.example`, common debugging scenarios in `docs/TROUBLESHOOTING.md`.
 
 ## §6 — Testing & Validation
 
 - [ ] Coverage targets: Rust 60→80% (proptest for orderbook), Python 55→70% (fixtures + GPU mocking),
-      TypeScript 30→60% (React Testing Library + MSW).
+      TypeScript 30→60% (React Testing Library + MSW). (partial: order-book proptest added; coverage
+      not yet measured against the targets; no MSW.)
 - [ ] Integration scenarios: order flow (submit→match→fill→position), training loop
-      (reset→step→collect→update), streaming (connect→subscribe→data→reconnect).
-- [ ] Criterion benchmarks for order matching (`benches/orderbook_bench.rs`); wire into CI.
+      (reset→step→collect→update), streaming (connect→subscribe→data→reconnect). (partial: order flow
+      in `rust/tests/order_flow_integration.rs`; training-loop and streaming scenarios open.)
+- [x] Criterion benchmarks for order matching (`benches/orderbook_bench.rs`); wire into CI.
 
 ## §7 — Phased Execution
 

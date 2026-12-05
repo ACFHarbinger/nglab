@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi } from "vitest";
 import App from "../App";
+import { StreamingProvider } from "../context/StreamingContext";
 
 // Mock sub-components
 vi.mock("../components/dashboard/DashboardOverview", () => ({ DashboardOverview: () => <div>DashboardOverview Mock</div> }));
@@ -43,12 +44,12 @@ vi.mock("../hooks/useFavorites", () => ({
 
 describe("App", () => {
     it("should render Dashboard by default", () => {
-        render(<App />);
+        render(<App />, { wrapper: StreamingProvider });
         expect(screen.getByText("DashboardOverview Mock")).toBeInTheDocument();
     });
 
     it("should navigate to Terminal", () => {
-        render(<App />);
+        render(<App />, { wrapper: StreamingProvider });
         // "Markets" button text contains icon, so we search by text match
         const btn = screen.getByRole("button", { name: /Markets/i });
         fireEvent.click(btn);
@@ -56,14 +57,14 @@ describe("App", () => {
     });
 
     it("should navigate to Scraper", () => {
-        render(<App />);
+        render(<App />, { wrapper: StreamingProvider });
         const btn = screen.getByRole("button", { name: /Scraper/i });
         fireEvent.click(btn);
         expect(screen.getByText("ScraperTab Mock")).toBeInTheDocument();
     });
 
     it("should show login modal", () => {
-        render(<App />);
+        render(<App />, { wrapper: StreamingProvider });
         const btn = screen.getByRole("button", { name: /Login/i });
         fireEvent.click(btn);
         expect(screen.getByText("LoginModal Mock")).toBeInTheDocument();

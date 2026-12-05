@@ -1,3 +1,18 @@
+//! Real-time Polymarket price streaming over the CLOB market WebSocket.
+//!
+//! Streaming takes two steps:
+//!
+//! 1. [`resolve_polymarket_token_ids`] turns a market URL, slug or id into the
+//!    outcome token ids to subscribe to (plus display metadata).
+//! 2. [`stream_polymarket_prices_loop`] subscribes to those tokens and reports
+//!    every price change, connection status change and health sample as a
+//!    [`StreamEvent`] through a callback. It reconnects with exponential
+//!    backoff until the caller clears its `ws_running` flag.
+//!
+//! The Tauri `stream_polymarket_prices` command forwards each event to the UI
+//! unchanged. The Polymarket [`Exchange`](crate::web::exchanges::Exchange)
+//! adapter keeps only the `Data` events.
+
 use crate::web::polymarket::{MarketMetadata, PolymarketScraper};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
@@ -15,6 +30,24 @@ pub struct PolymarketPriceUpdate {
 }
 
 /// Resolves a Polymarket market source (URL or slug) into outcome token IDs and metadata.
+///
+/// `market_source` can be:
+///
+/// - a Polymarket page URL (anything starting with `http`): the last non-empty
+///   path segment is used as the slug, so a trailing `/` is tolerated;
+/// - an event or market id, or an event or market slug, resolved by
+///   [`PolymarketScraper::resolve_market`];
+/// - `"1"` or `"test"`: a fixed, long-running live market used for manual
+///   testing (it still requires network access).
+///
+/// Returns the CLOB token ids in outcome order, ready for
+/// [`stream_polymarket_prices_loop`], together with the market title and
+/// outcome names.
+///
+/// # Errors
+///
+/// Returns `"Failed to resolve market: ..."` if no event or market matches, or
+/// if the Polymarket API request fails.
 pub async fn resolve_polymarket_token_ids(
     market_source: &str,
 ) -> Result<(Vec<String>, MarketMetadata), String> {
@@ -58,18 +91,55 @@ pub async fn resolve_polymarket_token_ids(
 }
 
 /// Events emitted by the streaming loop.
+///
+/// Serialised as internally tagged JSON, with the variant name in snake case
+/// under `type`, for example
+/// `{"type":"data","asset_id":"123","price":0.42}`.
 #[derive(Serialize, Clone, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum StreamEvent {
     /// New price update
-    Data { asset_id: String, price: f64 },
+    Data {
+        /// CLOB token id of the outcome whose price changed.
+        asset_id: String,
+        /// Midpoint of the best bid and best ask, or the reported `price` when
+        /// either side is missing from the message.
+        price: f64,
+    },
     /// Periodic health/latency update
-    Health { latency_ms: u64, msgs_per_sec: f64 },
+    Health {
+        /// Milliseconds since the last WebSocket pong, sampled every 5 s just
+        /// after sending a ping. This is an approximation, not a round-trip
+        /// time; samples above 5000 ms (a missed pong) are reported as `0`.
+        latency_ms: u64,
+        /// Text messages received per second over the last 5 s sampling window.
+        msgs_per_sec: f64,
+    },
     /// Status transition (connecting, connected, retrying)
-    Status { status: String, message: String },
+    Status {
+        /// Machine-readable state: `"connecting"`, `"connected"` or `"retrying"`.
+        status: String,
+        /// Human-readable description for display.
+        message: String,
+    },
 }
 
 /// Runs the background loop for streaming prices from Polymarket with reconnection support.
+///
+/// Subscribes to `token_ids` on the Polymarket CLOB market WebSocket and calls
+/// `on_event` for every [`StreamEvent`]. The future completes only once
+/// `ws_running` is set to `false`, so callers spawn it on its own task and
+/// clear the flag to stop it. The flag is checked between messages and before
+/// each reconnect, so a stop takes effect after the next message or ping reply
+/// (normally within about 5 s). A stop that arrives during a backoff sleep takes
+/// effect after the sleep and one more connection attempt.
+///
+/// Only `price_change` messages produce [`StreamEvent::Data`]; other market
+/// channel messages, such as order-book snapshots, are ignored.
+///
+/// Connection failures are never returned. They are reported as `retrying`
+/// [`StreamEvent::Status`] events, followed by a reconnect after an exponential
+/// backoff of 1, 2, 4, 8 and 16 s, then 30 s per attempt.
 pub async fn stream_polymarket_prices_loop<F>(
     token_ids: Vec<String>,
     ws_running: Arc<AtomicBool>,
@@ -78,13 +148,29 @@ pub async fn stream_polymarket_prices_loop<F>(
     F: Fn(StreamEvent) + Send + Sync + 'static,
 {
     let url = "wss://ws-subscriptions-clob.polymarket.com/ws/market";
+    // Number of consecutive failed attempts (handshake errors or dropped
+    // connections). It drives the backoff below and is reset by every
+    // successful handshake.
     let mut retry_count = 0;
+    // Ceiling for the delay between attempts, so that after a long outage the
+    // stream recovers within 30 s of the endpoint coming back.
     let max_backoff = 30; // seconds
+    // Shared with each connection's health task, which reports through the
+    // same callback.
     let shared_on_event = Arc::new(on_event);
 
     while ws_running.load(Ordering::SeqCst) {
         if retry_count > 0 {
+            // Exponential backoff: the first attempt connects immediately, and
+            // retries then wait 1, 2, 4, 8 and 16 s, then 30 s each. Short
+            // early delays recover quickly from a brief network blip; doubling
+            // stops a real outage from turning into a tight reconnect loop
+            // against Polymarket's endpoint.
+            //
+            // Only the delay is capped, not `retry_count`: `2u64.pow` overflows
+            // once 65 consecutive attempts have failed (about 30 minutes).
             let backoff = (2u64.pow(retry_count - 1)).min(max_backoff);
+            // Tell the UI why prices stopped before going quiet for the delay.
             (shared_on_event)(StreamEvent::Status {
                 status: "retrying".to_string(),
                 message: format!("Connection lost. Retrying in {}s...", backoff),
@@ -104,6 +190,9 @@ pub async fn stream_polymarket_prices_loop<F>(
                     status: "connected".to_string(),
                     message: "Streaming active".to_string(),
                 });
+                // Reset on a successful handshake, so when this connection
+                // later drops the first retry waits only 1 s instead of
+                // inheriting the delay reached during an earlier outage.
                 retry_count = 0;
 
                 let (mut write, mut read) = ws_stream.split();
@@ -115,6 +204,12 @@ pub async fn stream_polymarket_prices_loop<F>(
                 let msg_count = Arc::new(std::sync::atomic::AtomicU64::new(0));
 
                 // Sender Task
+                //
+                // One task owns the write half and drains a channel, so both the
+                // subscription below and the health task's pings can write
+                // without sharing the sink. It exits when a write fails (the
+                // connection is gone), or after its next message once
+                // `ws_running` has been cleared.
                 tokio::spawn(async move {
                     while sender_running.load(Ordering::SeqCst) {
                         if let Some(msg) = rx.recv().await {
@@ -136,6 +231,14 @@ pub async fn stream_polymarket_prices_loop<F>(
                     .await;
 
                 // 2. Health Monitor Task
+                //
+                // Every 5 s it sends a WebSocket ping and reports a health
+                // sample. The ping keeps an idle connection alive, and its pong
+                // wakes the listen loop below, which is how a stop request is
+                // noticed on a quiet market. The task outlives its connection
+                // until a ping can no longer be queued (the sender task has
+                // exited), so after a reconnect the old and new health tasks can
+                // both report for a few seconds.
                 let health_tx = tx.clone();
                 let health_running = ws_running.clone();
                 let health_pong = last_pong.clone();
@@ -154,16 +257,25 @@ pub async fn stream_polymarket_prices_loop<F>(
 
                         // Calculate and Emit Health
                         let count = health_count.swap(0, Ordering::SeqCst);
+                        // Time since the previous pong, read right after
+                        // queueing this ping. While pongs keep arriving this is
+                        // roughly the 5 s interval minus the round trip, not the
+                        // round trip itself. Over 5 s means a pong was missed,
+                        // which is reported as 0.
                         let latency = health_pong.lock().await.elapsed().as_millis() as u64;
 
                         (health_on_event)(StreamEvent::Health {
-                            latency_ms: if latency > 5000 { 0 } else { latency }, // simplistic ping/pong diff
+                            latency_ms: if latency > 5000 { 0 } else { latency },
                             msgs_per_sec: count as f64 / 5.0,
                         });
                     }
                 });
 
                 // 3. Listen loop
+                //
+                // `ws_running` is only checked between messages, because
+                // `read.next()` is not interrupted by a stop. Market traffic or
+                // the pong answering the health task's next ping wakes it up.
                 let loop_on_event = shared_on_event.clone();
                 while ws_running.load(Ordering::SeqCst) {
                     match read.next().await {
@@ -189,6 +301,9 @@ pub async fn stream_polymarket_prices_loop<F>(
                                                         parse_price_value(change.get("best_ask"));
                                                     let price_raw =
                                                         parse_price_value(change.get("price"));
+                                                    // Prefer the bid/ask midpoint: `price`
+                                                    // is the book level whose size changed,
+                                                    // which can sit far from the top of book.
                                                     let price = match (bid, ask) {
                                                         (Some(b), Some(a)) => Some((b + a) / 2.0),
                                                         _ => price_raw,
@@ -209,7 +324,8 @@ pub async fn stream_polymarket_prices_loop<F>(
                                             }
                                         }
                                         if !handled && text != "[]" && text != "PONG" {
-                                            // Handle other data formats or fallback
+                                            // Other message types (such as order-book
+                                            // snapshots) produce no event.
                                         }
                                     }
                                 }
@@ -225,12 +341,17 @@ pub async fn stream_polymarket_prices_loop<F>(
                 }
 
                 // If we reach here, connection was lost or closed
+                //
+                // Check the flag before counting a retry, so a user stop exits
+                // quietly instead of emitting a "retrying" status.
                 if !ws_running.load(Ordering::SeqCst) {
                     break;
                 }
                 retry_count += 1;
             }
             Err(e) => {
+                // Handshake failed (DNS, TCP, TLS or HTTP upgrade). Count it so
+                // the next pass backs off before trying again.
                 eprintln!("❌ Connection error: {}", e);
                 retry_count += 1;
             }
@@ -238,6 +359,8 @@ pub async fn stream_polymarket_prices_loop<F>(
     }
 }
 
+/// Reads a price that Polymarket may send either as a JSON string (`"0.42"`)
+/// or as a number. Returns `None` when the field is absent or unparsable.
 fn parse_price_value(val: Option<&serde_json::Value>) -> Option<f64> {
     val.and_then(|v| {
         if let Some(s) = v.as_str() {

@@ -1,6 +1,7 @@
 /**
+ * Log of the most recent trades executed in the active market.
+ *
  * @module components/terminal/RecentTradesWidget
- * @description Log of the most recent trades executed in the active market.
  */
 import { useMemo } from "react";
 import clsx from "clsx";
@@ -34,6 +35,20 @@ interface RecentTradesProps {
 /**
  * Widget displaying a chronological list of recent market trades.
  * Color-coded by side (Buy/Sell) with real-time updates.
+ *
+ * Trades are shown newest first (sorted by `timestamp`, entries without a
+ * numeric timestamp are dropped) with price, size and local time; `amount`
+ * is not displayed. Shows "No recent trades" for an empty list. Purely
+ * presentational: it re-renders whenever the `trades` prop changes.
+ *
+ * @param props - The trades to list (see `RecentTradesProps`).
+ *
+ * @example
+ * ```tsx
+ * <RecentTradesWidget
+ *   trades={[{ id: "t1", price: 0.512, amount: 51.2, size: 100, side: "buy", timestamp: 1767225600 }]}
+ * />
+ * ```
  */
 export function RecentTradesWidget({ trades }: RecentTradesProps) {
   // Sort trades descending by time (newest first)

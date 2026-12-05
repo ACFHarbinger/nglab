@@ -4,10 +4,7 @@ import {
   MessageCircle, 
   LinkIcon, 
   CalendarDays,
-  Activity,
-  AlertTriangle,
-  TrendingUp,
-  TrendingDown
+  Activity
 } from "lucide-react";
 import clsx from "clsx";
 import { NewsFeed } from "./NewsFeed";

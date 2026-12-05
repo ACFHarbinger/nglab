@@ -21,7 +21,7 @@ interface StrategyLeg {
 
 export const StrategyBuilder: React.FC = () => {
     const [legs, setLegs] = useState<StrategyLeg[]>([]);
-    const [underlyingPrice, setUnderlyingPrice] = useState(100);
+    const [underlyingPrice] = useState(100);
 
     const addLeg = () => {
         setLegs([...legs, {

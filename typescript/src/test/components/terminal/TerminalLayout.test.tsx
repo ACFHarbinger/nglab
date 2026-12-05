@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { TerminalLayout } from "../../../components/terminal/TerminalLayout";
 import { invoke } from "@tauri-apps/api/core";
@@ -92,6 +92,25 @@ describe("TerminalLayout", () => {
     expect(screen.getByTestId("terminal-chart")).toBeInTheDocument();
     expect(screen.getByTestId("order-book")).toBeInTheDocument();
     expect(screen.getByTestId("recent-trades")).toBeInTheDocument();
+  });
+
+  it("should open the scenario builder from the Scenarios tab", async () => {
+    render(
+      <TerminalLayout
+        livePrices={{}}
+        activeMarket={null}
+        startStream={vi.fn().mockResolvedValue(undefined)}
+        stopStream={vi.fn().mockResolvedValue(undefined)}
+        favorites={[]}
+        favoriteIds={new Set()}
+        toggleFavorite={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Scenarios" }));
+
+    expect(await screen.findByText("Scenario Builder")).toBeInTheDocument();
+    expect(screen.queryByTestId("terminal-chart")).not.toBeInTheDocument();
   });
 
   it("should fetch trending markets on mount", async () => {

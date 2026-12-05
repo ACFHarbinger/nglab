@@ -1,16 +1,21 @@
+/**
+ * Provides a React hook for interacting with Polymarket real-time price streams.
+ * Respects the global streaming control - streams will not start if streaming is disabled.
+ *
+ * @module hooks/usePolymarket
+ */
 import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useStreaming, StreamingStats } from "../context/StreamingContext";
 
 /**
- * @module hooks/usePolymarket
- * @description Provides a React hook for interacting with Polymarket real-time price streams.
- * Respects the global streaming control - streams will not start if streaming is disabled.
+ * One tradable outcome of a Polymarket market.
  */
-
 export interface OutcomeInfo {
+  /** CLOB token ID; streamed prices are keyed by this value in `livePrices`. */
   id: string;
+  /** Display name (for example `"Yes"`, `"No"`, or a candidate's name). */
   name: string;
 }
 
@@ -27,21 +32,66 @@ export interface MarketMetadata {
 /**
  * Custom hook to manage Polymarket live price streaming and metadata.
  *
- * Listens for 'polymarket-price-update' events from the Tauri backend
- * and maintains the current live prices and active market state.
+ * Listens for `polymarket-streaming-event` events from the Tauri backend.
+ * Each payload carries a `type` discriminator:
+ * - `"data"`: `{ asset_id, price }`, merged into `livePrices`.
+ * - `"health"`: `{ latency_ms, msgs_per_sec }`, forwarded to the shared
+ *   `StreamingContext` stats.
+ * - `"status"`: `{ status, message }`, forwarded to the shared
+ *   `StreamingContext` stats (read by `StreamStatusIndicator`).
  *
- * **Streaming Guard**: This hook respects the global streaming control.
- * If global streaming is disabled, `startStream()` will throw an error
- * and any active stream will be automatically disconnected.
+ * The backend controls every Polymarket stream through one shared
+ * `ws_running` flag, and every hook instance receives every
+ * `polymarket-streaming-event`. Call this hook once (as `App` does) and pass
+ * its results down rather than mounting several independent instances.
  *
- * @returns {object} An object containing:
- * - `livePrices`: Record of asset IDs to their latest prices.
- * - `isStreaming`: Boolean indicating if a price stream is active.
- * - `activeMarket`: Metadata of the currently streamed market.
- * - `startStream`: Function to initiate a new price stream.
- * - `stopStream`: Function to terminate the active stream.
- * - `setActiveMarket`: Function to manually update the active market state.
- * - `isGlobalStreamingEnabled`: Whether global streaming is enabled.
+ * **Streaming Guard**: This hook respects the global streaming control and
+ * login state from `StreamingContext` (it must be rendered inside a
+ * `StreamingProvider`). While streaming is gated, no event listener is
+ * registered, `startStream()` rejects, and an active stream is stopped
+ * (`livePrices` and `activeMarket` are cleared once the backend confirms).
+ *
+ * @returns An object containing:
+ * - `livePrices`: Latest price per outcome token ID (`OutcomeInfo.id`).
+ * - `isStreaming`: Whether a price stream is active (set optimistically
+ *   before the backend confirms).
+ * - `activeMarket`: Metadata of the currently streamed market, or `null`.
+ * - `startStream(marketSource, metadata?)`: Async. `marketSource` is a
+ *   Polymarket market ID, slug or market URL (the backend resolver takes the
+ *   last path segment of a URL).
+ *   Clears old prices, shows `metadata` immediately if given, then calls
+ *   `stream_polymarket_prices` and replaces `activeMarket` with the metadata
+ *   the backend resolved. Rejects when streaming is gated or the backend
+ *   fails.
+ * - `stopStream()`: Async; calls `stop_polymarket_stream` and clears prices
+ *   and market. No-op when no stream is active. Never rejects. Its identity
+ *   is stable, so it is safe in effect dependency arrays.
+ * - `setActiveMarket`: React state setter to override the displayed market.
+ * - `isGlobalStreamingEnabled`: Current state of the global streaming toggle.
+ *
+ * @example
+ * ```tsx
+ * function MarketTicker({ slug }: { slug: string }) {
+ *   const { livePrices, activeMarket, startStream, stopStream } = usePolymarket();
+ *
+ *   useEffect(() => {
+ *     startStream(slug).catch((e) => console.warn("stream not started:", e));
+ *     return () => {
+ *       stopStream();
+ *     };
+ *   }, [slug, startStream, stopStream]);
+ *
+ *   return (
+ *     <ul>
+ *       {activeMarket?.outcomes.map((o) => (
+ *         <li key={o.id}>
+ *           {o.name}: {livePrices[o.id]?.toFixed(3) ?? "-"}
+ *         </li>
+ *       ))}
+ *     </ul>
+ *   );
+ * }
+ * ```
  */
 export function usePolymarket() {
   const [livePrices, setLivePrices] = useState<Record<string, number>>({});

@@ -1,11 +1,32 @@
 /**
+ * Dashboard for monitoring virtual account state in Paper Trading mode.
+ *
  * @module components/terminal/PaperTradingDashboard
- * @description Dashboard for monitoring virtual account state in Paper Trading mode.
  */
 import React from "react";
 import { usePaperTrading } from "../../hooks/usePaperTrading";
 import { TrendingUp, TrendingDown, DollarSign, Briefcase, History, RefreshCcw } from "lucide-react";
 
+/**
+ * Full-page view of the paper trading account (the terminal's "Paper
+ * Trading" tab).
+ *
+ * Reads everything from {@link usePaperTrading}: equity, cash balance,
+ * open positions (long/short by sign) and resting paper orders. The header
+ * has a paper-mode switch (`toggle_paper_mode`) and a "Reset Account"
+ * button that restores a 100,000 balance (`reset_paper_account`).
+ *
+ * Takes no props. Renders nothing until the first `get_paper_account`
+ * response arrives. The equity P&L figure is measured against a fixed
+ * 100,000 starting balance.
+ *
+ * @example
+ * ```tsx
+ * <div className="h-full">
+ *   <PaperTradingDashboard />
+ * </div>
+ * ```
+ */
 export function PaperTradingDashboard() {
     const { account, isActive, toggleMode, resetAccount } = usePaperTrading();
 
@@ -147,6 +168,14 @@ export function PaperTradingDashboard() {
     );
 }
 
+/**
+ * Summary tile used by {@link PaperTradingDashboard}.
+ *
+ * `label` is the caption, `value` the large figure, `subValue` the caption
+ * below it and `icon` the corner icon. `isPositive` colors `subValue` green
+ * (with an up arrow) or red (with a down arrow); leave it undefined for a
+ * neutral grey caption.
+ */
 function StatCard({ label, value, subValue, icon, isPositive }: { label: string; value: string; subValue: string; icon: React.ReactNode; isPositive?: boolean }) {
     return (
         <div className="bg-slate-900/50 p-6 rounded-2xl border border-slate-800 hover:border-indigo-500/30 transition-all group">

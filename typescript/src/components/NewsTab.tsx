@@ -5,7 +5,7 @@
 import { useState } from "react";
 import {
   Newspaper,
-  Twitter,
+  AtSign,
   Globe,
   MessageCircle,
   Filter,
@@ -46,13 +46,13 @@ const SOURCES = {
     {
       id: "polynomial_x",
       name: "@Polymarket",
-      icon: Twitter,
+      icon: AtSign,
       color: "text-sky-400",
     },
     {
       id: "vitalik_x",
       name: "@VitalikButerin",
-      icon: Twitter,
+      icon: AtSign,
       color: "text-sky-400",
     },
     {
@@ -289,7 +289,7 @@ export default function NewsTab() {
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1">
                         {item.type === "news" && <Newspaper size={12} />}
-                        {item.type === "social" && <Twitter size={12} />}
+                        {item.type === "social" && <AtSign size={12} />}
                         {item.type === "alert" && <Globe size={12} />}
                         {item.sourceName}
                       </span>
