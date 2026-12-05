@@ -91,7 +91,7 @@ impl Agent for NoiseAgent {
             // Using a simple deterministic "randomness" for now based on seed/mid.
             let offset = (self.rng_seed as f64 % 10.0) / 100.0; // 0.0 to 0.1
 
-            if self.rng_seed % 2 == 0 {
+            if self.rng_seed.is_multiple_of(2) {
                 actions.push(AgentAction::SubmitLimit {
                     price: mid - offset,
                     quantity: 1.0,
@@ -170,7 +170,15 @@ impl AgentManager {
     pub fn new() -> Self {
         Self { agents: Vec::new() }
     }
+}
 
+impl Default for AgentManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl AgentManager {
     /// Add an agent to the manager.
     pub fn add_agent(&mut self, agent: Box<dyn Agent>) {
         self.agents.push(agent);

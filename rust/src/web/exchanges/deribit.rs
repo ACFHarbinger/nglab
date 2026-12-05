@@ -199,7 +199,7 @@ impl Exchange for Deribit {
         // Approx time calculation
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
+            .expect("system time is after the unix epoch")
             .as_millis() as u64;
 
         let interval_ms: u64 = match interval {

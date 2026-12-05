@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Clippy `-D warnings` is clean for the workspace. Panics that were `unwrap` now use `expect` with the same condition, and the other edits (`clamp`, `sort_by_key`, `is_some_and`, `is_multiple_of`, `Option::filter`, collapsed `if`, `Default` for `AgentManager`) keep the previous results.
 - Python coverage, the GPU benchmark job, and the docs workflow no longer fail when the `python/` submodule is not checked out. They run only when that tree is present, so the torch suite is not installed on every push. TypeScript and Rust docs still publish.
 - Portfolio header unrealized P&L is the sum of open positions (and a percent of their entry notional) instead of the hardcoded `+$224.35 (+0.28%)`.
 - `OrderBook::modify_order` no longer rests an order when a same-price amend sets the total quantity at or below the filled amount. That used to leave a negative remaining quantity and negative depth.
