@@ -45,16 +45,30 @@ jobs:
         # Output is in target/doc (the Cargo workspace root is the repo root)
 
       # --- Python Docs ---
+      # python/docs is Sphinx only when the submodule ships a Makefile. The
+      # checked-in gitlink does not, and `uv run --project .` would install
+      # torch before make even started. Skip that install and still publish
+      # the TypeScript and Rust sites.
+      - name: Detect Python Sphinx docs
+        id: python_docs
+        run: |
+          if [ -f python/docs/Makefile ] || [ -f python/docs/makefile ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=python docs skipped::No Sphinx Makefile under python/docs (the python/ submodule is not checked out). Omitting Python HTML docs on this push."
+          fi
+
       - name: Setup uv
+        if: steps.python_docs.outputs.present == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
           python-version: '3.11'
 
       - name: Build Python Docs
-        run: |
-          uv run --with sphinx --with sphinx-rtd-theme --project . make -C python/docs html
-        # Output is in python/docs/_build/html
+        if: steps.python_docs.outputs.present == 'true'
+        run: uv run --with sphinx --with sphinx-rtd-theme --project . make -C python/docs html
 
       # --- Consolidation ---
       - name: Consolidate Documentation
@@ -69,10 +83,17 @@ jobs:
           mkdir -p public_docs/rust
           cp -R target/doc/* public_docs/rust/
           
-          # Copy Python docs
-          mkdir -p public_docs/python
-          cp -R python/docs/_build/html/* public_docs/python/
-          
+          # Copy Python docs when the Sphinx build produced them.
+          python_card=""
+          if [ -d python/docs/_build/html ]; then
+            mkdir -p public_docs/python
+            cp -R python/docs/_build/html/* public_docs/python/
+            python_card='<a href="python/index.html" class="card">
+                      <h2>Python</h2>
+                      <p>Training & Strategy Implementation</p>
+                  </a>'
+          fi
+
           # Create Landing Page
           cat <<EOF > public_docs/index.html
           <!DOCTYPE html>
@@ -139,10 +160,7 @@ jobs:
                       <h2>Rust</h2>
                       <p>Core Simulation Logic & Backend</p>
                   </a>
-                  <a href="python/index.html" class="card">
-                      <h2>Python</h2>
-                      <p>Training & Strategy Implementation</p>
-                  </a>
+                  ${python_card}
               </div>
           </body>
           </html>
