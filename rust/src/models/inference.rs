@@ -137,7 +137,7 @@ pub fn list_trained_models() -> Result<Vec<ModelMetadata>, String> {
         }
     }
     // Sort by modified time descending (newest first)
-    models.sort_by(|a, b| b.modified_ts.cmp(&a.modified_ts));
+    models.sort_by_key(|model| std::cmp::Reverse(model.modified_ts));
     Ok(models)
 }
 

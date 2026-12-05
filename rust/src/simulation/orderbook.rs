@@ -590,7 +590,10 @@ impl OrderBook {
         let mut trades = Vec::new();
         while let Some(pending) = self.pending_orders.front() {
             if pending.process_at <= current_time {
-                let pending = self.pending_orders.pop_front().unwrap();
+                let pending = self
+                    .pending_orders
+                    .pop_front()
+                    .expect("pending order was just peeked");
                 trades.extend(self.process_incoming_order(pending.order));
             } else {
                 break;
@@ -872,7 +875,7 @@ impl OrderBook {
             for level in levels.values_mut() {
                 level
                     .orders
-                    .retain(|o| o.expiry.map_or(true, |e| e > current_timestamp));
+                    .retain(|o| o.expiry.is_none_or(|e| e > current_timestamp));
                 level.total_quantity = level.orders.iter().map(|o| o.remaining()).sum();
             }
             levels.retain(|_, l| !l.is_empty());
@@ -880,7 +883,7 @@ impl OrderBook {
         prune(&mut self.bids);
         prune(&mut self.asks);
         self.stop_orders
-            .retain(|o| o.expiry.map_or(true, |e| e > current_timestamp));
+            .retain(|o| o.expiry.is_none_or(|e| e > current_timestamp));
     }
 
     fn cancel_oco_sibling(&mut self, oco_id: u64, current_order_id: u64) {
@@ -944,6 +947,27 @@ impl OrderBook {
         // Round to an integer key so that prices which differ only by float
         // representation error share one level, and keys sort totally.
         (price * self.price_precision).round() as i64
+    }
+
+    /// Integer level key of a priced order.
+    ///
+    /// Market and stop orders return `None` so they are not limited by price.
+    /// Comparing this key, rather than the tick-rounded `f64`, is required
+    /// because `(price / tick).round() * tick` can sit one ulp above
+    /// `key / price_precision` (0.35, 0.41, ...). A float compare then refuses
+    /// to cross a resting order at the same level.
+    fn limit_key(&self, order: &Order) -> Option<i64> {
+        if matches!(
+            order.order_type,
+            OrderType::Limit
+                | OrderType::FillOrKill
+                | OrderType::ImmediateOrCancel
+                | OrderType::Pegged
+        ) {
+            Some(self.price_to_key(order.price))
+        } else {
+            None
+        }
     }
 
     /// Submit a Limit order.
@@ -1133,6 +1157,7 @@ impl OrderBook {
             order.bracket_sl,
             order.bracket_tp,
         );
+        let limit_key = self.limit_key(&order);
 
         // Fill-or-Kill is all-or-nothing, and fills cannot be rolled back once
         // matching starts, so first check that enough crossable quantity rests
@@ -1142,7 +1167,7 @@ impl OrderBook {
             match side {
                 Side::Bid => {
                     for (&k, l) in self.asks.iter() {
-                        if (k as f64 / self.price_precision) <= order.price {
+                        if limit_key.is_none_or(|limit| k <= limit) {
                             avail += l.total_quantity;
                         }
                     }
@@ -1151,8 +1176,7 @@ impl OrderBook {
                     let mut sorted_bid_keys: Vec<_> = self.bids.keys().copied().collect();
                     sorted_bid_keys.sort_by(|a, b| b.cmp(a));
                     for price_key in sorted_bid_keys {
-                        let price = price_key as f64 / self.price_precision;
-                        if price < order.price {
+                        if limit_key.is_some_and(|limit| price_key < limit) {
                             break;
                         }
                         if let Some(level) = self.bids.get(&price_key) {
@@ -1177,14 +1201,7 @@ impl OrderBook {
                         break;
                     }
                     let p = k as f64 / self.price_precision;
-                    if matches!(
-                        order.order_type,
-                        OrderType::Limit
-                            | OrderType::FillOrKill
-                            | OrderType::ImmediateOrCancel
-                            | OrderType::Pegged
-                    ) && order.price < p
-                    {
+                    if limit_key.is_some_and(|limit| k > limit) {
                         // Keys are sorted, so every later level is beyond our
                         // limit too. Market orders never take this exit.
                         break;
@@ -1193,7 +1210,8 @@ impl OrderBook {
                         // TIME PRIORITY: always trade against the front of the
                         // level's FIFO queue, i.e. the oldest resting order.
                         while !level.is_empty() && !order.is_filled() {
-                            let mut maker = level.orders.front().cloned().unwrap();
+                            let mut maker =
+                                level.orders.front().cloned().expect("level is non-empty");
                             // Expired makers are removed lazily, when matching
                             // reaches them (`prune_expired_orders` does it in bulk).
                             if let Some(e) = maker.expiry {
@@ -1270,19 +1288,13 @@ impl OrderBook {
                         break;
                     }
                     let p = k as f64 / self.price_precision;
-                    if matches!(
-                        order.order_type,
-                        OrderType::Limit
-                            | OrderType::FillOrKill
-                            | OrderType::ImmediateOrCancel
-                            | OrderType::Pegged
-                    ) && order.price > p
-                    {
+                    if limit_key.is_some_and(|limit| k < limit) {
                         break;
                     }
                     if let Some(level) = self.bids.get_mut(&k) {
                         while !level.is_empty() && !order.is_filled() {
-                            let mut maker = level.orders.front().cloned().unwrap();
+                            let mut maker =
+                                level.orders.front().cloned().expect("level is non-empty");
                             // Expired makers are removed lazily, when matching
                             // reaches them (`prune_expired_orders` does it in bulk).
                             if let Some(e) = maker.expiry {
@@ -1357,7 +1369,10 @@ impl OrderBook {
         let cancel = |levels: &mut IndexMap<i64, PriceLevel>| {
             for level in levels.values_mut() {
                 if let Some(pos) = level.orders.iter().position(|o| o.id == order_id) {
-                    let o = level.orders.remove(pos).unwrap();
+                    let o = level
+                        .orders
+                        .remove(pos)
+                        .expect("order index was just found");
                     level.total_quantity -= o.remaining();
                     return true;
                 }
@@ -1412,13 +1427,16 @@ impl OrderBook {
             }
         }
         if let Some(o) = target {
-            if o.price == new_price && new_quantity <= o.quantity {
-                if self.cancel_order(order_id) {
+            // Same-price shrink keeps the id. A new total at or below what has
+            // already filled leaves nothing to rest; cancelling avoids storing
+            // a negative remaining quantity.
+            if o.price == new_price && new_quantity <= o.quantity && self.cancel_order(order_id) {
+                if new_quantity > o.filled {
                     let mut new_o = o.clone();
                     new_o.quantity = new_quantity;
                     self.submit_order_to_book(new_o);
-                    return Some(order_id);
                 }
+                return Some(order_id);
             }
             self.cancel_order(order_id);
             return self
@@ -1487,7 +1505,10 @@ impl OrderBook {
 
             if let Some(level) = maps.get_mut(&price) {
                 if idx < level.orders.len() {
-                    let order = level.orders.remove(idx).unwrap();
+                    let order = level
+                        .orders
+                        .remove(idx)
+                        .expect("order index is inside the level");
                     level.total_quantity -= order.remaining();
 
                     if level.is_empty() {

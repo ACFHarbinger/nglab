@@ -26,15 +26,7 @@ pub async fn predict_trained_model(
     input_data: Vec<f64>,
     state: State<'_, ArenaState>,
 ) -> Result<Vec<f64>, String> {
-    let target_model = if let Some(name) = model_name {
-        if name.is_empty() {
-            None
-        } else {
-            Some(name)
-        }
-    } else {
-        None
-    };
+    let target_model = model_name.filter(|name| !name.is_empty());
 
     let model_to_use = match target_model {
         Some(name) => name,
@@ -162,7 +154,7 @@ pub struct ModelDocumentation {
 pub async fn export_model_onnx(model_name: String) -> Result<String, String> {
     // Placeholder: In production, this would call Python sidecar to convert PyTorch -> ONNX
     let onnx_path = format!("models/{}.onnx", model_name);
-    
+
     // For now, just return the expected output path
     // Actual implementation would:
     // 1. Load the PyTorch model

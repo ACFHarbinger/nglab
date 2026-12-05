@@ -31,7 +31,7 @@ pub async fn list_datasets() -> Result<Vec<DatasetInfo>, String> {
     if let Ok(entries) = fs::read_dir(data_dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_file() && path.extension().map_or(false, |ext| ext == "csv") {
+            if path.is_file() && path.extension().is_some_and(|ext| ext == "csv") {
                 let metadata = entry.metadata().map_err(|e| e.to_string())?;
                 let last_modified = metadata
                     .modified()
@@ -49,7 +49,7 @@ pub async fn list_datasets() -> Result<Vec<DatasetInfo>, String> {
     }
 
     // Sort by last modified (newest first)
-    datasets.sort_by(|a, b| b.last_modified.cmp(&a.last_modified));
+    datasets.sort_by_key(|dataset| std::cmp::Reverse(dataset.last_modified));
 
     Ok(datasets)
 }

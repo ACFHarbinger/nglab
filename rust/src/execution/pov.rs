@@ -55,7 +55,7 @@ impl PovState {
             total_quantity: quantity,
             executed_quantity: 0.0,
             side,
-            participation_rate: participation_rate.min(1.0).max(0.0),
+            participation_rate: participation_rate.clamp(0.0, 1.0),
         }
     }
 

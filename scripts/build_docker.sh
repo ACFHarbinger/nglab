@@ -5,7 +5,12 @@
 echo "Cleaning up Docker build cache..."
 docker builder prune -f 2>/dev/null || docker system prune -f
 
-# 2. Build the image
+# 2. The production image copies python/src. That tree is the
+#    Machine-Learning-Zoo submodule.
+echo "Checking out the python submodule..."
+git submodule update --init python
+
+# 3. Build the image
 # We check if buildx is available, otherwise we use standard build
 echo "Starting build..."
 if docker buildx version >/dev/null 2>&1; then
@@ -14,16 +19,16 @@ if docker buildx version >/dev/null 2>&1; then
       --load \
       --progress=plain \
       -t nglab:debug \
-      -f docker/Dockerfile.prod .
+      -f infrastructure/global/docker/Dockerfile.prod .
 else
     echo "Using legacy Docker build (BuildKit enabled)..."
     DOCKER_BUILDKIT=1 docker build \
       --progress=plain \
       -t nglab:debug \
-      -f docker/Dockerfile.prod .
+      -f infrastructure/global/docker/Dockerfile.prod .
 fi
 
-# 3. Test if the module is importable (Verification)
+# 4. Test if the module is importable (Verification)
 if [ $? -eq 0 ]; then
     echo "---------------------------------------------------"
     echo "Build successful! Verifying Rust-Python bindings..."
