@@ -140,7 +140,7 @@ impl MonteCarlo {
     /// num_simulations) for the path generation and the percentile sort.
     pub fn run(&self, initial_price: f64, drift: f64, vol: f64) -> MonteCarloResult {
         let mut rng = rand::rng();
-        let normal = Normal::new(0.0, 1.0).unwrap();
+        let normal = Normal::new(0.0, 1.0).expect("standard normal is a valid distribution");
 
         let mut final_prices = Vec::with_capacity(self.num_simulations);
         let mut all_paths = Vec::new(); // Only store if needed, can be heavy
@@ -172,7 +172,7 @@ impl MonteCarlo {
 
         // VaR / CVaR
         // Sort final prices
-        final_prices.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        final_prices.sort_by(|a, b| a.partial_cmp(b).expect("simulated prices are comparable"));
         let index_5pct = (self.num_simulations as f64 * 0.05) as usize;
         let var_price = final_prices[index_5pct];
         let var_95 = initial_price - var_price;

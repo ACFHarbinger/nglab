@@ -590,7 +590,10 @@ impl OrderBook {
         let mut trades = Vec::new();
         while let Some(pending) = self.pending_orders.front() {
             if pending.process_at <= current_time {
-                let pending = self.pending_orders.pop_front().unwrap();
+                let pending = self
+                    .pending_orders
+                    .pop_front()
+                    .expect("pending order was just peeked");
                 trades.extend(self.process_incoming_order(pending.order));
             } else {
                 break;
@@ -872,7 +875,7 @@ impl OrderBook {
             for level in levels.values_mut() {
                 level
                     .orders
-                    .retain(|o| o.expiry.map_or(true, |e| e > current_timestamp));
+                    .retain(|o| o.expiry.is_none_or(|e| e > current_timestamp));
                 level.total_quantity = level.orders.iter().map(|o| o.remaining()).sum();
             }
             levels.retain(|_, l| !l.is_empty());
@@ -880,7 +883,7 @@ impl OrderBook {
         prune(&mut self.bids);
         prune(&mut self.asks);
         self.stop_orders
-            .retain(|o| o.expiry.map_or(true, |e| e > current_timestamp));
+            .retain(|o| o.expiry.is_none_or(|e| e > current_timestamp));
     }
 
     fn cancel_oco_sibling(&mut self, oco_id: u64, current_order_id: u64) {
@@ -1193,7 +1196,8 @@ impl OrderBook {
                         // TIME PRIORITY: always trade against the front of the
                         // level's FIFO queue, i.e. the oldest resting order.
                         while !level.is_empty() && !order.is_filled() {
-                            let mut maker = level.orders.front().cloned().unwrap();
+                            let mut maker =
+                                level.orders.front().cloned().expect("level is non-empty");
                             // Expired makers are removed lazily, when matching
                             // reaches them (`prune_expired_orders` does it in bulk).
                             if let Some(e) = maker.expiry {
@@ -1282,7 +1286,8 @@ impl OrderBook {
                     }
                     if let Some(level) = self.bids.get_mut(&k) {
                         while !level.is_empty() && !order.is_filled() {
-                            let mut maker = level.orders.front().cloned().unwrap();
+                            let mut maker =
+                                level.orders.front().cloned().expect("level is non-empty");
                             // Expired makers are removed lazily, when matching
                             // reaches them (`prune_expired_orders` does it in bulk).
                             if let Some(e) = maker.expiry {
@@ -1357,7 +1362,10 @@ impl OrderBook {
         let cancel = |levels: &mut IndexMap<i64, PriceLevel>| {
             for level in levels.values_mut() {
                 if let Some(pos) = level.orders.iter().position(|o| o.id == order_id) {
-                    let o = level.orders.remove(pos).unwrap();
+                    let o = level
+                        .orders
+                        .remove(pos)
+                        .expect("order index was just found");
                     level.total_quantity -= o.remaining();
                     return true;
                 }
@@ -1412,13 +1420,11 @@ impl OrderBook {
             }
         }
         if let Some(o) = target {
-            if o.price == new_price && new_quantity <= o.quantity {
-                if self.cancel_order(order_id) {
-                    let mut new_o = o.clone();
-                    new_o.quantity = new_quantity;
-                    self.submit_order_to_book(new_o);
-                    return Some(order_id);
-                }
+            if o.price == new_price && new_quantity <= o.quantity && self.cancel_order(order_id) {
+                let mut new_o = o.clone();
+                new_o.quantity = new_quantity;
+                self.submit_order_to_book(new_o);
+                return Some(order_id);
             }
             self.cancel_order(order_id);
             return self
@@ -1487,7 +1493,10 @@ impl OrderBook {
 
             if let Some(level) = maps.get_mut(&price) {
                 if idx < level.orders.len() {
-                    let order = level.orders.remove(idx).unwrap();
+                    let order = level
+                        .orders
+                        .remove(idx)
+                        .expect("order index is inside the level");
                     level.total_quantity -= order.remaining();
 
                     if level.is_empty() {

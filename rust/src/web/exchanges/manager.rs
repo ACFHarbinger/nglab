@@ -88,12 +88,12 @@ impl ExchangeManager {
 
     /// Returns a shared handle to the active exchange adapter.
     ///
-    /// The `unwrap` cannot fail: the active name is always a registered key
+    /// The lookup cannot fail: the active name is always a registered key
     /// (see [`ExchangeManager::set_active_exchange`]).
     pub fn get_active_exchange(&self) -> Arc<Mutex<dyn Exchange>> {
         self.exchanges
             .get(&self.active_exchange_name)
-            .unwrap()
+            .expect("active exchange is always registered")
             .clone()
     }
 

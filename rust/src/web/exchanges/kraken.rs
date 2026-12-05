@@ -114,9 +114,7 @@ impl Exchange for Kraken {
             .filter(|(_k, v)| {
                 v.status == "online"
                     && (v.altname.contains(&query_upper)
-                        || v.wsname
-                            .as_ref()
-                            .map_or(false, |w| w.contains(&query_upper)))
+                        || v.wsname.as_ref().is_some_and(|w| w.contains(&query_upper)))
             })
             .map(|(k, v)| MarketSearchResult {
                 id: k, // Kraken internal name (e.g., XXBTZUSD)
