@@ -69,7 +69,7 @@ describe("usePolymarket", () => {
       });
       const mockMetadata = { title: "Test Market", outcomes: [] };
 
-      mockInvoke.mockImplementation((cmd, _args) => {
+      mockInvoke.mockImplementation((cmd) => {
         if (cmd === "stream_polymarket_prices")
           return Promise.resolve(mockMetadata);
         return Promise.resolve(null);
@@ -111,7 +111,7 @@ describe("usePolymarket", () => {
     it("should handle price updates", async () => {
       let updateCallback: any;
       mockListen.mockImplementation((event, cb) => {
-        if (event === "polymarket-price-update") {
+        if (event === "polymarket-streaming-event") {
           updateCallback = cb;
         }
         return Promise.resolve(() => {});
@@ -124,7 +124,7 @@ describe("usePolymarket", () => {
       await waitFor(() => expect(updateCallback).toBeDefined());
 
       act(() => {
-        updateCallback({ payload: { asset_id: "asset1", price: 0.5 } });
+        updateCallback({ payload: { type: "data", asset_id: "asset1", price: 0.5 } });
       });
 
       expect(result.current.livePrices["asset1"]).toBe(0.5);
