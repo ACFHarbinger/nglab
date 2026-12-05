@@ -36,9 +36,14 @@ COPY rust/ ./rust/
 COPY nglab/ ./nglab/
 
 # 3. Aggressive Space Optimization
+# fastapi and uvicorn are imported by python/src/api/server.py and are not
+# dependencies of the root package. The server is copied in as source and
+# started from that tree, so the image has to install them itself.
 RUN uv pip install --system --no-cache \
     --index-url https://download.pytorch.org/whl/cpu \
     --extra-index-url https://pypi.org/simple \
+    "fastapi>=0.115" \
+    "uvicorn>=0.32" \
     . \
     && find /usr/local/lib/python3.11/site-packages -name "nvidia*" -type d -exec rm -rf {} + \
     && rm -rf /root/.cargo /root/.rustup /tmp/*
@@ -75,7 +80,11 @@ COPY --chown=nglab:nglab python/src ./src
 RUN mkdir -p /app/logs /app/models /app/.cache /tmp/prometheus && \
     chown -R nglab:nglab /app /tmp/prometheus
 
-ENV PYTHONPATH=/app/src \
+# python/src is copied to /app/src. server.py lives at src/api/server.py and
+# uses package-relative imports (`from ..models`, `from .ab_testing`), so
+# `src` has to be a package: PYTHONPATH is /app and the module is
+# src.api.server. Its __main__ block is uvicorn.run(app, host=0.0.0.0, port=8000).
+ENV PYTHONPATH=/app \
     PYTHONUNBUFFERED=1 \
     NGLAB_ENV=production \
     PROMETHEUS_MULTIPROC_DIR=/tmp/prometheus
@@ -83,4 +92,4 @@ ENV PYTHONPATH=/app/src \
 USER nglab
 EXPOSE 8000
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["python", "-m", "api.main"]
+CMD ["python", "-m", "src.api.server"]

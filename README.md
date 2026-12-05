@@ -470,7 +470,7 @@ git submodule update --init python
 docker build -f infrastructure/global/docker/Dockerfile.prod -t nglab:latest .
 
 # Run the container
-docker run --gpus all -p 8080:8080 nglab:latest
+docker run --gpus all -p 8000:8000 nglab:latest
 ```
 
 ---

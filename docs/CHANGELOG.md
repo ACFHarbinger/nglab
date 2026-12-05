@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Python coverage, the GPU benchmark job, and the docs workflow no longer fail when the `python/` submodule is not checked out. They run only when that tree is present, so the torch suite is not installed on every push. TypeScript and Rust docs still publish.
 - Deploy points Buildx at `infrastructure/global/docker/Dockerfile.prod`. The old `docker/Dockerfile.prod` path made the job fail with `lstat docker: no such file or directory` before the image build started. The image no longer copies a `python/conf` directory the submodule does not have, and the build job checks out `python/` so `python/src` is in the context.
+- The production image starts the pinned submodule's API with `python -m src.api.server`. That module is `python/src/api/server.py`, whose `__main__` block calls `uvicorn.run(app, host="0.0.0.0", port=8000)`. `PYTHONPATH=/app` makes `src` the package those relative imports expect, and the image install includes `fastapi` and `uvicorn`.
 - Portfolio header unrealized P&L is the sum of open positions (and a percent of their entry notional) instead of the hardcoded `+$224.35 (+0.28%)`.
 - Rust workspace build restored after the opentelemetry 0.31 / password-hash 0.6 bumps.
 - TypeScript build (`tsc` + `vite`) passes again: jest-dom matcher typings for vitest, unused imports and locals, the removed lucide-react `Twitter` icon (which crashed two components), and vitest setup (resolved `invoke` mock, `StreamingProvider` wrapper).
