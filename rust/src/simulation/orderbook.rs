@@ -946,6 +946,27 @@ impl OrderBook {
         (price * self.price_precision).round() as i64
     }
 
+    /// Integer level key of a priced order.
+    ///
+    /// Market and stop orders return `None` so they are not limited by price.
+    /// Comparing this key, rather than the tick-rounded `f64`, is required
+    /// because `(price / tick).round() * tick` can sit one ulp above
+    /// `key / price_precision` (0.35, 0.41, ...). A float compare then refuses
+    /// to cross a resting order at the same level.
+    fn limit_key(&self, order: &Order) -> Option<i64> {
+        if matches!(
+            order.order_type,
+            OrderType::Limit
+                | OrderType::FillOrKill
+                | OrderType::ImmediateOrCancel
+                | OrderType::Pegged
+        ) {
+            Some(self.price_to_key(order.price))
+        } else {
+            None
+        }
+    }
+
     /// Submit a Limit order.
     pub fn submit_limit_order(
         &mut self,
@@ -1133,6 +1154,7 @@ impl OrderBook {
             order.bracket_sl,
             order.bracket_tp,
         );
+        let limit_key = self.limit_key(&order);
 
         // Fill-or-Kill is all-or-nothing, and fills cannot be rolled back once
         // matching starts, so first check that enough crossable quantity rests
@@ -1142,7 +1164,7 @@ impl OrderBook {
             match side {
                 Side::Bid => {
                     for (&k, l) in self.asks.iter() {
-                        if (k as f64 / self.price_precision) <= order.price {
+                        if limit_key.is_none_or(|limit| k <= limit) {
                             avail += l.total_quantity;
                         }
                     }
@@ -1151,8 +1173,7 @@ impl OrderBook {
                     let mut sorted_bid_keys: Vec<_> = self.bids.keys().copied().collect();
                     sorted_bid_keys.sort_by(|a, b| b.cmp(a));
                     for price_key in sorted_bid_keys {
-                        let price = price_key as f64 / self.price_precision;
-                        if price < order.price {
+                        if limit_key.is_some_and(|limit| price_key < limit) {
                             break;
                         }
                         if let Some(level) = self.bids.get(&price_key) {
@@ -1177,14 +1198,7 @@ impl OrderBook {
                         break;
                     }
                     let p = k as f64 / self.price_precision;
-                    if matches!(
-                        order.order_type,
-                        OrderType::Limit
-                            | OrderType::FillOrKill
-                            | OrderType::ImmediateOrCancel
-                            | OrderType::Pegged
-                    ) && order.price < p
-                    {
+                    if limit_key.is_some_and(|limit| k > limit) {
                         // Keys are sorted, so every later level is beyond our
                         // limit too. Market orders never take this exit.
                         break;
@@ -1270,14 +1284,7 @@ impl OrderBook {
                         break;
                     }
                     let p = k as f64 / self.price_precision;
-                    if matches!(
-                        order.order_type,
-                        OrderType::Limit
-                            | OrderType::FillOrKill
-                            | OrderType::ImmediateOrCancel
-                            | OrderType::Pegged
-                    ) && order.price > p
-                    {
+                    if limit_key.is_some_and(|limit| k < limit) {
                         break;
                     }
                     if let Some(level) = self.bids.get_mut(&k) {
