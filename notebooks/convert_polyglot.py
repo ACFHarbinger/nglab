@@ -1,10 +1,19 @@
+"""Split fenced code blocks in markdown notebook cells into code cells."""
+
+from __future__ import annotations
+
 import re
 import sys
 
 import nbformat
 
 
-def convert_notebook(filepath):
+def convert_notebook(filepath: str) -> None:
+    """Rewrite ``filepath`` so fenced rust/typescript/python blocks are code cells.
+
+    Args:
+        filepath: Path to a ``.ipynb`` file. The file is overwritten.
+    """
     print(f"Converting {filepath}...")
     with open(filepath, encoding="utf-8") as f:
         nb = nbformat.read(f, as_version=4)

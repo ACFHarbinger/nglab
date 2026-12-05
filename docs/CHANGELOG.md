@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `notebooks/convert_polyglot.py` annotates `convert_notebook`, which `mypy .` in Python CI rejected (`disallow_untyped_defs`).
 - Portfolio header unrealized P&L is the sum of open positions (and a percent of their entry notional) instead of the hardcoded `+$224.35 (+0.28%)`.
 - Rust workspace build restored after the opentelemetry 0.31 / password-hash 0.6 bumps.
 - TypeScript build (`tsc` + `vite`) passes again: jest-dom matcher typings for vitest, unused imports and locals, the removed lucide-react `Twitter` icon (which crashed two components), and vitest setup (resolved `invoke` mock, `StreamingProvider` wrapper).
