@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `OrderBook::modify_order` no longer rests an order when a same-price amend sets the total quantity at or below the filled amount. That used to leave a negative remaining quantity and negative depth.
 - Rust workspace build restored after the opentelemetry 0.31 / password-hash 0.6 bumps.
 - TypeScript build (`tsc` + `vite`) passes again: jest-dom matcher typings for vitest, unused imports and locals, the removed lucide-react `Twitter` icon (which crashed two components), and vitest setup (resolved `invoke` mock, `StreamingProvider` wrapper).
 - `TerminalChart` no longer calls hooks conditionally (React "Rendered more hooks" crash when data arrives after mount).
