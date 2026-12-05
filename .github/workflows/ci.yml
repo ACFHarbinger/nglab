@@ -14,15 +14,35 @@ env:
 
 jobs:
   # Split coverage into language-specific jobs for better performance and debugging
+  # python/ is the Machine-Learning-Zoo submodule. Checkout does not fetch it,
+  # and fetching it would run that repo's torch suite on every push. When the
+  # tree is already populated (a checkout that did init the submodule), coverage
+  # still runs. When it is absent, the job succeeds without pytest.
   python-coverage:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+
+      - name: Detect python submodule
+        id: python_submodule
+        run: |
+          if [ -f python/tests/conftest.py ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=python submodule absent::python/tests is not checked out. Skipping pytest coverage so the torch suite does not run on this push."
+          fi
+
       - name: Install uv
+        if: steps.python_submodule.outputs.present == 'true'
         uses: astral-sh/setup-uv@v7
+
       - name: Run Python Coverage
+        if: steps.python_submodule.outputs.present == 'true'
         run: uv run pytest --cov=python/src --cov-report=xml:python-coverage.xml
+
       - name: Upload Python Coverage
+        if: steps.python_submodule.outputs.present == 'true'
         uses: codecov/codecov-action@v7
         with:
           files: ./python-coverage.xml
