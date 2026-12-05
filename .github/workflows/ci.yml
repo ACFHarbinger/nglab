@@ -399,3 +399,22 @@ jobs:
 
       - name: Check generated code is up to date
         run: just schema::check
+
+  # Dockerfile.prod must start python/src/api/server.py. The python/ tree is
+  # the Machine-Learning-Zoo submodule; this job is the one place that
+  # checks it out, so the command check can stat the module the image copies.
+  deploy-cmd:
+    name: Deploy image command
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Check the production image command
+        run: python3 scripts/check_deploy_cmd.py
+
+      - name: Test the command layout checker
+        run: |
+          pip install pytest
+          python3 -m pytest --noconftest scripts/test_check_deploy_cmd.py -q

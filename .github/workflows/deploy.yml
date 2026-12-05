@@ -31,6 +31,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # Dockerfile.prod copies python/src into the image. python/ is the
+          # Machine-Learning-Zoo submodule; without it the build context has
+          # no python/src.
+          submodules: true
 
       # CRITICAL: Convert repository name to lowercase to satisfy Docker requirements
       - name: Prepare Image Name
@@ -58,7 +63,8 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
-          file: docker/Dockerfile.prod
+          # Dockerfiles live under infrastructure/global/docker, not docker/.
+          file: infrastructure/global/docker/Dockerfile.prod
           platforms: linux/amd64
           push: true
           tags: ${{ env.REGISTRY }}/${{ steps.prep.outputs.image_name }}:latest
