@@ -136,8 +136,7 @@ impl PaperAccount {
 
     /// Save the account to a file.
     pub fn save(&self, path: &str) -> io::Result<()> {
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        let json = serde_json::to_string_pretty(self).map_err(io::Error::other)?;
         fs::write(path, json)?;
         Ok(())
     }
@@ -145,8 +144,28 @@ impl PaperAccount {
     /// Load the account from a file.
     pub fn load(path: &str) -> io::Result<Self> {
         let json = fs::read_to_string(path)?;
-        let account: Self =
-            serde_json::from_str(&json).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        let account: Self = serde_json::from_str(&json).map_err(io::Error::other)?;
         Ok(account)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_load_round_trip_preserves_balance() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("account.json");
+        let path = path.to_str().expect("utf-8 path");
+
+        let account = PaperAccount::new(12_345.5);
+        account.save(path).expect("save");
+        let loaded = PaperAccount::load(path).expect("load");
+
+        assert_eq!(loaded.balance, 12_345.5);
+        assert_eq!(loaded.equity, 12_345.5);
+        assert!(loaded.positions.is_empty());
+        assert!(loaded.orders.is_empty());
     }
 }
