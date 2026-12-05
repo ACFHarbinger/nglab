@@ -41,6 +41,12 @@ impl PolymarketAdapter {
     }
 }
 
+impl Default for PolymarketAdapter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[async_trait]
 impl Exchange for PolymarketAdapter {
     fn name(&self) -> &str {
@@ -149,5 +155,15 @@ impl Exchange for PolymarketAdapter {
         .await;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_builds_without_network_io() {
+        let _exchange = PolymarketAdapter::default();
     }
 }

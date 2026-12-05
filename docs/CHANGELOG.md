@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `Binance`, `Deribit`, `Kraken`, and `PolymarketAdapter` implement `Default` by calling `new()`.
 - **Universal Protobuf schema** (`proto/nglab/v1`): `Order`, `Position`, `BalanceUpdate`, `Tick`, `Heartbeat`, `HftTelemetry` and the `Frame` envelope, with generated code for Rust (`nglab::pb` via prost-build + protox, including a length-prefixed frame codec), Go (`go/internal/pb`), TypeScript (`typescript/src/pb`, protobuf-es) and a hand-mapped C++ POD mirror (`cpp/include/nglab_pod.hpp`). `just schema::gen` regenerates and `just schema::check` fails on drift. IPC contracts are specified in ADR-0013 (`docs/adr/0013-polyglot-ipc-contracts.md`).
 - **C++ HFT native loop** (`cpp/`): data-oriented order book (struct-of-arrays levels, pre-allocated order pool, generation-checked handles, prefetching), shared-memory `MetricsBlock` v1 seqlock writer with a 32-bucket log2 latency histogram and TSC timestamps, `hft_daemon` with `--shm`/`--iters`/`--spin`/`--cpu`, tests (including a seqlock no-tear test and allocation counting) and the `hft_bench` micro-benchmark.
 - **Go crypto daemon loopback bridge** (`go/`): 4-byte big-endian length-prefixed Protobuf frames with a 4 MiB cap, heartbeat every second, newest-connection-wins server bound to 127.0.0.1 only, race-free drop-oldest dispatcher, and a `crypto-daemon` CLI with ADR-0013 exit codes.

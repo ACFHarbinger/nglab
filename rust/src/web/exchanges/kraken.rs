@@ -49,6 +49,12 @@ impl Kraken {
     }
 }
 
+impl Default for Kraken {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // Kraken API Response Wrappers
 #[derive(Deserialize, Debug)]
 struct KrakenResponse<T> {
@@ -302,6 +308,11 @@ impl Exchange for Kraken {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn default_builds_without_network_io() {
+        let _exchange = Kraken::default();
+    }
 
     #[test]
     fn test_kraken_response_deserialization() {
