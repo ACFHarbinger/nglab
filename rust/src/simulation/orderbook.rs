@@ -1419,13 +1419,16 @@ impl OrderBook {
             }
         }
         if let Some(o) = target {
-            if o.price == new_price && new_quantity <= o.quantity {
-                if self.cancel_order(order_id) {
+            // Same-price shrink keeps the id. A new total at or below what has
+            // already filled leaves nothing to rest; cancelling avoids storing
+            // a negative remaining quantity.
+            if o.price == new_price && new_quantity <= o.quantity && self.cancel_order(order_id) {
+                if new_quantity > o.filled {
                     let mut new_o = o.clone();
                     new_o.quantity = new_quantity;
                     self.submit_order_to_book(new_o);
-                    return Some(order_id);
                 }
+                return Some(order_id);
             }
             self.cancel_order(order_id);
             return self
