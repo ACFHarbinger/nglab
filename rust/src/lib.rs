@@ -52,6 +52,8 @@ use pyo3::prelude::*;
 
 /// Application configuration management.
 pub mod config;
+/// Offline market-data pipeline: quality audits and cleaning.
+pub mod data;
 /// Error handling types and enumerations.
 pub mod errors;
 pub mod execution;
@@ -70,6 +72,8 @@ pub mod models;
 pub mod moon;
 /// Generated `nglab.v1` Protobuf types (from `proto/`) and the loopback frame codec.
 pub mod pb;
+/// Offline research utilities: look-ahead audits, walk-forward splits, evaluation reports.
+pub mod research;
 pub mod security;
 pub mod simulation;
 pub mod utils;

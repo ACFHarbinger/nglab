@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Offline research pipeline (Rust, no live brokerage):**
+  - `nglab::data` quality-audits and cleans historical OHLCV / close series (NaN/Inf, non-positive prices, OHLC contradictions, timestamp reversals, gaps, MAD return outliers). `TradingEnv::load_prices_checked` refuses blocking issues.
+  - `nglab::research::leakage` and `splits` catch look-ahead in gym observations, overlapping feature/label windows, and un-purged walk-forward CV (embargo + label-horizon purge, López de Prado style).
+  - `nglab::research::BacktestReport` summarizes an equity curve (Sharpe, Sortino, Calmar, max drawdown, VaR/CVaR, win rate, profit factor) for evaluation reporting.
+  - Gym observations are explicitly causal: the window is `[current_step - lookback, current_step)` so the next execution bar is never in the observation.
 - `Binance`, `Deribit`, `Kraken`, and `PolymarketAdapter` implement `Default` by calling `new()`.
 - **Universal Protobuf schema** (`proto/nglab/v1`): `Order`, `Position`, `BalanceUpdate`, `Tick`, `Heartbeat`, `HftTelemetry` and the `Frame` envelope, with generated code for Rust (`nglab::pb` via prost-build + protox, including a length-prefixed frame codec), Go (`go/internal/pb`), TypeScript (`typescript/src/pb`, protobuf-es) and a hand-mapped C++ POD mirror (`cpp/include/nglab_pod.hpp`). `just schema::gen` regenerates and `just schema::check` fails on drift. IPC contracts are specified in ADR-0013 (`docs/adr/0013-polyglot-ipc-contracts.md`).
 - **C++ HFT native loop** (`cpp/`): data-oriented order book (struct-of-arrays levels, pre-allocated order pool, generation-checked handles, prefetching), shared-memory `MetricsBlock` v1 seqlock writer with a 32-bucket log2 latency histogram and TSC timestamps, `hft_daemon` with `--shm`/`--iters`/`--spin`/`--cpu`, tests (including a seqlock no-tear test and allocation counting) and the `hft_bench` micro-benchmark.

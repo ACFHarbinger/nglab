@@ -21,9 +21,12 @@
  *
  * Columns 3-5 are the *current* values, repeated in every row; only columns
  * 0-1 vary along the lookback window. Rows that would fall past the end of
- * the price series stay 0. Every value goes through `SafeFloat`, which maps
- * NaN to 0 and infinities to the finite extremes, so one bad tick cannot
- * feed non-finite inputs to the network.
+ * the price series stay 0. The window is causal: it is
+ * `[current_step - lookback, current_step)`, so the bar the next action
+ * executes against (`prices[current_step]`) is never in the observation.
+ * Every value goes through `SafeFloat`, which maps NaN to 0 and infinities
+ * to the finite extremes, so one bad tick cannot feed non-finite inputs to
+ * the network.
  *
  * # Reward design
  *
@@ -509,10 +512,67 @@ impl TradingEnv {
     /**
      * Load historical price data for backtesting.
      *
+     * Does not validate the series. Prefer [`Self::load_prices_checked`] when
+     * the data comes from an external feed or file.
+     *
      * @param prices A vector of price points.
      */
     pub fn load_prices(&mut self, prices: Vec<f64>) {
         self.prices = prices;
+    }
+
+    /// Load prices after a quality audit.
+    ///
+    /// Blocking issues (empty series, non-finite or non-positive closes) are
+    /// returned as [`ArenaError::DataLoading`]. Outlier warnings still load.
+    pub fn load_prices_checked(
+        &mut self,
+        prices: Vec<f64>,
+    ) -> ArenaResult<crate::data::DataQualityReport> {
+        let report = crate::data::audit_closes(&prices);
+        if report.has_blocking_issues() {
+            return Err(ArenaError::DataLoading(report.summary()));
+        }
+        self.prices = prices;
+        Ok(report)
+    }
+
+    /// Index of the bar the next action will execute against.
+    pub fn current_step(&self) -> usize {
+        self.current_step
+    }
+
+    /// Observation lookback in bars.
+    pub fn lookback(&self) -> usize {
+        self.lookback
+    }
+
+    /// Number of features per observation row.
+    pub fn num_features(&self) -> usize {
+        self.num_features
+    }
+
+    /// Price history currently loaded for replay.
+    pub fn prices(&self) -> &[f64] {
+        &self.prices
+    }
+
+    /// Price-history indices that currently populate the observation window.
+    ///
+    /// Equal to `[current_step.saturating_sub(lookback), current_step)`,
+    /// clipped to the loaded series. Never includes `current_step` itself.
+    pub fn observation_price_indices(&self) -> Vec<usize> {
+        let mut idxs = Vec::with_capacity(self.lookback);
+        for i in 0..self.lookback {
+            let idx = self
+                .current_step
+                .saturating_sub(self.lookback)
+                .saturating_add(i);
+            if idx < self.prices.len() && idx < self.current_step {
+                idxs.push(idx);
+            }
+        }
+        idxs
     }
 
     /** Get observation space shape */
@@ -713,7 +773,8 @@ impl TradingEnv {
                 .current_step
                 .saturating_sub(self.lookback)
                 .saturating_add(i);
-            if idx < self.prices.len() {
+            // Causal guard: never include the execution bar or anything later.
+            if idx < self.prices.len() && idx < self.current_step {
                 let price = self.prices[idx];
                 let prev_price = if idx > 0 { self.prices[idx - 1] } else { price };
                 let returns = if prev_price > 0.0 {
@@ -997,5 +1058,67 @@ mod tests {
         assert!(matches!(ActionType::from(1), ActionType::Buy));
         assert!(matches!(ActionType::from(2), ActionType::Sell));
         assert!(matches!(ActionType::from(99), ActionType::Hold)); // Invalid defaults to Hold
+    }
+
+    #[test]
+    fn observation_is_empty_before_reset() {
+        let mut env = TradingEnv::new(10_000.0, 0.0, 3, 10, false, Some(1));
+        env.load_prices(vec![100.0, 101.0, 102.0, 103.0, 104.0]);
+        assert_eq!(env.current_step(), 0);
+        assert!(env.observation_price_indices().is_empty());
+        let obs = env.reset_rs();
+        // All-zero rows would mean we leaked nothing; after reset the window
+        // is the lookback bars strictly before current_step.
+        assert_eq!(env.current_step(), 3);
+        assert_eq!(env.observation_price_indices(), vec![0, 1, 2]);
+        assert!((obs[0] - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn observation_never_includes_execution_or_future_price() {
+        let mut env = TradingEnv::new(10_000.0, 0.0, 2, 10, false, Some(1));
+        let prices = vec![100.0, 101.0, 102.0, 103.0, 104.0, 105.0];
+        env.load_prices(prices.clone());
+        let obs = env.reset_rs();
+        crate::research::assert_causal_observation(
+            env.current_step(),
+            prices.len(),
+            &env.observation_price_indices(),
+        )
+        .unwrap();
+        // Last obs price is prices[lookback - 1] = 101, execution is 102.
+        assert!((obs[6] - 1.01).abs() < 1e-12);
+
+        let (obs, _, _, _, _) = env.step_rs(0);
+        crate::research::assert_causal_observation(
+            env.current_step(),
+            prices.len(),
+            &env.observation_price_indices(),
+        )
+        .unwrap();
+        assert_eq!(env.current_step(), 3);
+        assert_eq!(env.observation_price_indices(), vec![1, 2]);
+        // Normalized last row is prices[2]/prices[0] = 1.02; 103 is unseen.
+        assert!((obs[6] - 1.02).abs() < 1e-12);
+        let last_obs_price = obs[6] * prices[0];
+        assert!(last_obs_price < prices[env.current_step()] - 1e-9);
+    }
+
+    #[test]
+    fn load_prices_checked_rejects_nan() {
+        let mut env = TradingEnv::new(10_000.0, 0.0, 2, 10, false, Some(1));
+        let err = env
+            .load_prices_checked(vec![100.0, f64::NAN, 102.0])
+            .unwrap_err();
+        assert!(err.to_string().contains("data quality"));
+        assert!(env.prices().is_empty());
+    }
+
+    #[test]
+    fn load_prices_checked_accepts_a_clean_series() {
+        let mut env = TradingEnv::new(10_000.0, 0.0, 2, 10, false, Some(1));
+        let report = env.load_prices_checked(vec![100.0, 101.0, 102.0]).unwrap();
+        assert!(!report.has_blocking_issues());
+        assert_eq!(env.prices().len(), 3);
     }
 }

@@ -107,7 +107,8 @@ Completed items move to [`docs/CHANGELOG.md`](../../docs/CHANGELOG.md).
       not yet measured against the targets; no MSW.)
 - [ ] Integration scenarios: order flow (submit→match→fill→position), training loop
       (reset→step→collect→update), streaming (connect→subscribe→data→reconnect). (partial: order flow
-      in `rust/tests/order_flow_integration.rs`; training-loop and streaming scenarios open.)
+      in `rust/tests/order_flow_integration.rs`; causal gym replay + evaluation report in
+      `rust/tests/research_pipeline.rs`; streaming scenarios open.)
 - [x] Criterion benchmarks for order matching (`benches/orderbook_bench.rs`); wire into CI.
 
 ## §7 — Phased Execution
