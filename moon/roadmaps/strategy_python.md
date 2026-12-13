@@ -22,3 +22,7 @@ Implementation lives in the [`python/`](../../python/) submodule.
 - [ ] Backtests read the same Protobuf `Tick`/`Order` records (see
       [schema_protobuf.md](schema_protobuf.md)) the live tiers emit.
 - [ ] Document the hot-reload contract (file paths, atomic write-then-rename, versioning).
+
+Look-ahead audits, purged walk-forward splits, OHLCV quality checks and
+evaluation reports live in the parent repo (`nglab::data`, `nglab::research`)
+so they can sit next to the Rust replay gym without editing this submodule.

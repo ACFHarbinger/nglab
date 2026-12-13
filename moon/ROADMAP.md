@@ -549,9 +549,10 @@ Tasks:
 [x] Add storage management
   - [x] Disk usage visualization
   - [x] Total dataset count and size stats
-[ ] Implement data quality tools
+[x] Implement data quality tools
   - [x] Placeholder for gap detection
-  - [ ] Outlier identification
+  - [x] Outlier identification (MAD z-score on simple returns)
+  - [x] Rust `nglab::data` audit + clean (OHLC, timestamps, gaps); `TradingEnv::load_prices_checked`
 [ ] Create data export functionality
   - [x] CSV export placeholder
   - [ ] Parquet export

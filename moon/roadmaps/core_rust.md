@@ -34,4 +34,15 @@ of the Go and C++ daemons. Implementation lives in [`rust/`](../../rust/) and
 - [x] Loopback client for the Go bridge (length-prefixed Protobuf frames).
 - [x] Lock-free shm reader for the C++ metrics block (seqlock/double-buffer aware).
 - [x] Surface both as unified `#[tauri::command]` streams to the frontend. (`hub_start`/`hub_stop`/
-      `hub_status` + `hub://status|telemetry|frame` events.)
+      `hub://status|telemetry|frame` events.)
+
+## §5 — Offline research (backtest correctness)
+
+Python stays the strategy brain (`python/` submodule). The simulation crate now
+owns the research-side checks that have to sit next to historical replay:
+
+- [x] Data-quality audit + clean (`nglab::data`) and `TradingEnv::load_prices_checked`.
+- [x] Look-ahead / leakage detectors for gym observations, feature/label alignment,
+      and purged walk-forward splits (`nglab::research::{leakage,splits}`).
+- [x] Evaluation report from an equity curve (`nglab::research::BacktestReport`).
+- [ ] Wire `BacktestReport` through a Tauri command into the existing backtest UI.

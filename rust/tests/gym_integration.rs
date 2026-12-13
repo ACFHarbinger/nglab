@@ -73,14 +73,13 @@ fn test_gym_observation_integrity() {
 
     env.reset_rs();
 
-    // Step 1: Hold (Price moves 102 -> 103)
+    // After reset, current_step = lookback = 2, so the first action executes
+    // at prices[2] = 102. step_rs then advances current_step to 3 and the
+    // observation covers [1, 3) = {101, 102}. The next execution price (103)
+    // is not in the observation (no look-ahead).
     let (obs, _, _, _, _) = env.step_rs(0);
 
     // Observation shape is (2, 6) -> flattened to 12
-    // Row 0: Time t-1 (Price 102) -> Normalized 102/100 = 1.02
-    // Row 1: Time t (Price 103)   -> Normalized 103/100 = 1.03
-
-    // Check Price Feature (Index 0 in each row)
     // Row 0: Index 1 -> 101.0 / 100.0 = 1.01
     // Row 1: Index 2 -> 102.0 / 100.0 = 1.02
     assert!(
